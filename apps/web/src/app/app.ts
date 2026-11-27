@@ -216,14 +216,13 @@ export class App implements OnInit, OnDestroy {
     this.history().find(item => String(item.id) === this.readerMessageId()) ?? this.lastReading());
   protected readonly readerText = computed(() => this.speechTracker()?.currentText ?? this.readerItem()?.text ?? '');
   protected readonly readerProgress = computed(() => this.speechTracker()?.currentMessageId
-    ? this.playbackProgress() : this.readerItem() ? this.recordPercent(this.readerItem()!) : 0);
+    ? this.playbackProgress() : this.readerItem()?.playbackCompleted ? 100 : 0);
   protected readonly readerStatus = computed(() => {
     const tracker = this.speechTracker();
     if (tracker?.currentMessageId) return tracker.isPaused
       ? `Paused \u00b7 ${this.readerProgress()}% read` : this.playbackLabel();
     if (this.startingMessageId() === this.readerItem()?.id) return 'Preparing audio';
-    return this.readerItem()?.playbackCompleted ? 'Finished' : this.readerText()
-      ? `Stopped \u00b7 ${this.readerProgress()}% read` : 'Ready to listen';
+    return this.readerItem()?.playbackCompleted ? 'Finished' : this.readerText() ? 'Stopped' : 'Ready to listen';
   });
   protected readonly readerHighlight = computed<TrackerHighlight>(() => {
     if (this.autoScroll() && this.speechTracker()?.currentMessageId) {
@@ -249,9 +248,10 @@ export class App implements OnInit, OnDestroy {
     if (this.speechTracker()?.currentMessageId) {
       if (this.speechTracker()?.isPaused) await this.resume();
       else await this.pause();
-    } else if (this.readerItem()) {
-      await this.playCapturedMessage(this.readerItem()!.id, !!this.readerItem()!.playbackCompleted);
+      return;
     }
+    const item = this.readerItem();
+    if (item) await this.playCapturedMessage(item.id, true);
   }
 
   constructor(private readonly http: HttpClient) {
@@ -624,8 +624,10 @@ export class App implements OnInit, OnDestroy {
   }
 
   protected async seekAudio(seconds: number | string, relative = false): Promise<void> {
+    const revision = this.trackerRevision;
     try {
       const data = await firstValueFrom(this.http.post<SpeechTracker>(`${this.apiBase}/api/speech/seek`, { seconds: Number(seconds), relative }));
+      if (revision !== this.trackerRevision) return;
       this.speechTracker.set(data.currentMessageId && this.deletedHistoryIds.has(Number(data.currentMessageId)) ? null : data);
     } catch { this.message.set('Could not seek. Wait for audio to buffer.'); }
   }

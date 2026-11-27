@@ -86,18 +86,21 @@ internal sealed class BufferedSpeech : IAsyncDisposable
 
 internal static class SpeechTextParts
 {
+    private const int MaxPartLength = 200;
+
     public static List<SpeechTextPart> Split(string text)
     {
         var parts = new List<SpeechTextPart>();
         for (var offset = 0; offset < text.Length;)
         {
-            var limit = parts.Count == 0 && text.Length > 1000 ? 400 : 1000;
+            var limit = Math.Min(MaxPartLength, 40 + parts.Count * 16);
             var end = Math.Min(text.Length, offset + limit);
             if (end < text.Length)
             {
-                var boundary = end;
-                while (boundary > offset + limit / 2 && !char.IsWhiteSpace(text[boundary - 1])) boundary--;
-                if (boundary > offset + limit / 2) end = boundary;
+                var minimum = offset + limit / 2;
+                var maximum = Math.Min(text.Length, offset + Math.Min(MaxPartLength, limit + 16));
+                end = maximum == text.Length ? maximum :
+                    FindPunctuationBreak(text, minimum, end, maximum) ?? FindWordBreak(text, offset, minimum, end);
                 if (char.IsHighSurrogate(text[end - 1])) end--;
             }
             var piece = text[offset..end];
@@ -105,5 +108,50 @@ internal static class SpeechTextParts
             offset = end;
         }
         return parts;
+    }
+
+    private static int? FindPunctuationBreak(string text, int minimum, int target, int maximum)
+    {
+        int? best = null;
+        var bestPriority = 0;
+        for (var index = minimum; index <= maximum; index++)
+        {
+            var previous = text[index - 1];
+            var priority = previous == '\n' ? 2 : 0;
+            if (char.IsWhiteSpace(text[index]))
+            {
+                var punctuation = index - 1;
+                while (punctuation > 0 && text[punctuation] is '"' or '”' or '\'' or '’' or ')' or ']') punctuation--;
+                priority = Math.Max(priority, text[punctuation] switch
+                {
+                    '.' or '!' or '?' or '…' => 2,
+                    ',' or ';' or ':' or '—' => 1,
+                    _ => 0
+                });
+            }
+            if (priority > bestPriority ||
+                (priority == bestPriority && best is int previousBest && Math.Abs(index - target) < Math.Abs(previousBest - target)))
+            {
+                best = index;
+                bestPriority = priority;
+            }
+        }
+        return best;
+    }
+
+    private static int FindWordBreak(string text, int offset, int minimum, int target)
+    {
+        var boundary = target;
+        while (boundary > minimum && !char.IsWhiteSpace(text[boundary - 1])) boundary--;
+        if (boundary == minimum) return target;
+
+        var wordEnd = boundary;
+        while (wordEnd > offset && char.IsWhiteSpace(text[wordEnd - 1])) wordEnd--;
+        var wordStart = wordEnd;
+        while (wordStart > offset && !char.IsWhiteSpace(text[wordStart - 1])) wordStart--;
+        var word = text.AsSpan(wordStart, wordEnd - wordStart);
+        return wordStart >= minimum && (word.Equals("and", StringComparison.OrdinalIgnoreCase) ||
+            word.Equals("or", StringComparison.OrdinalIgnoreCase) || word.Equals("but", StringComparison.OrdinalIgnoreCase))
+            ? wordStart : boundary;
     }
 }

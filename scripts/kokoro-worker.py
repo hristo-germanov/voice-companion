@@ -18,10 +18,11 @@ with contextlib.redirect_stdout(sys.stderr):
     import torch
     import soundfile as sf
     from kokoro import KModel, KPipeline
-    torch.set_num_threads(4)
+    device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    torch.set_num_threads(4 if device == 'cuda' else min(8, os.cpu_count() or 1))
     model_dir = root / 'artifacts/kokoro-model-files'
     model = KModel(repo_id='hexgrad/Kokoro-82M', config=str(model_dir / 'config.json'),
-                   model=str(model_dir / 'kokoro-v1_0.pth')).to('cuda' if torch.cuda.is_available() else 'cpu').eval()
+                   model=str(model_dir / 'kokoro-v1_0.pth')).to(device).eval()
     pipeline = KPipeline(lang_code='a', model=model, repo_id='hexgrad/Kokoro-82M')
     voices = {name: str(model_dir / (name + '.pt')) for name in ['af_heart', 'af_bella']}
     for path in voices.values():

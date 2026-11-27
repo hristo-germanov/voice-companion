@@ -104,8 +104,17 @@ Check(work.Clear().Length == 1 && work.Count == 0 && work.Take() is null, "Clear
 
 var sourceText = "😀 Header.\r\n" + string.Concat(Enumerable.Repeat("This sentence preserves every original offset. ", 70));
 var originalParts = SpeechTextParts.Split(sourceText);
+Check(originalParts[0].Text.Length <= 56 && originalParts.All(part => part.Text.Length <= 200),
+    "Bound synthesis work at playback startup and while refilling the audio buffer");
 Check(string.Concat(originalParts.Select(part => part.Text)) == sourceText, "Keep original text for exact word offsets");
 Check(originalParts.All(part => sourceText.Substring(part.Start, part.Text.Length) == part.Text), "Chunks use original UTF-16 offsets");
+const string firstSentence = "Bring a pencil, a notebook, and a spare battery.";
+var sentenceParts = SpeechTextParts.Split(firstSentence + " Check the signal before you start walking along the path.");
+Check(sentenceParts[0].Text == firstSentence, "Keep a nearby sentence ending and its commas together");
+const string beforeConjunction = "A steady morning walk can clear fog ";
+var conjunctionParts = SpeechTextParts.Split(beforeConjunction + "and give everyone a chance to think before work.");
+Check(conjunctionParts[0].Text == beforeConjunction && conjunctionParts[1].Text.StartsWith("and give"),
+    "Keep a conjunction with the words it introduces when a sentence needs splitting");
 string bufferDirectory;
 await using (var buffered = new BufferedSpeech(sourceText, "af_heart", 1, (part, path, token) =>
     Task.FromResult(new BufferedAudioChunk(path, 10, [new SpeechWordTiming(0, 4, 0, 1)])), default))

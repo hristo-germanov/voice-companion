@@ -507,24 +507,37 @@ describe('Manual text playback', () => {
     expect(card.querySelector('.word-reader')?.textContent).toBe(text);
   });
 
-  it('keeps stopped text and saved progress with a working Resume action', async () => {
+  it('resets the stopped player and starts from the beginning on Play', async () => {
     const fixture = setup('');
     const app = fixture.componentInstance;
+    app['history'].set([{ id: 1, role: 'manual', text: 'Keep reading this.' }] as never);
     app['speechTracker'].set({ currentMessageId: '1', currentText: 'Keep reading this.',
       isSpeaking: true, positionSeconds: 42, bufferedSeconds: 100, isFullyBuffered: true } as never);
+    fixture.detectChanges();
+    expect((fixture.nativeElement.querySelector('.audio-seek') as HTMLInputElement).value).toBe('42');
+    const seeking = app['seekAudio'](50);
     const stopped = app['stop']();
     const http = TestBed.inject(HttpTestingController);
+    const pendingSeek = http.expectOne('http://127.0.0.1:17832/api/speech/seek');
     http.expectOne('http://127.0.0.1:17832/api/speech/stop').flush(null);
     await stopped;
+    pendingSeek.flush({ currentMessageId: '1', positionSeconds: 50, bufferedSeconds: 100, isFullyBuffered: true });
+    await seeking;
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.word-reader').textContent).toBe('Keep reading this.');
-    expect(fixture.nativeElement.querySelector('.reader-status').textContent).toContain('42% read');
-    expect(fixture.nativeElement.querySelector('.player-main').textContent).toContain('Resume');
-    const resumed = app['toggleReaderPlayback']();
+    expect(fixture.nativeElement.querySelector('.reader-status').textContent.trim()).toBe('Stopped');
+    expect((fixture.nativeElement.querySelector('.audio-seek') as HTMLInputElement).value).toBe('0');
+    expect(fixture.nativeElement.querySelector('.time-caption span').textContent).toBe('0:00');
+    expect(app['history']()[0].playbackPositionSeconds).toBe(42);
+    expect(fixture.nativeElement.querySelector('.history .source-label').textContent).toContain('42% read');
+    const playButton = fixture.nativeElement.querySelector('.player-main') as HTMLButtonElement;
+    expect(playButton.textContent?.trim()).toBe('Play');
+    expect(playButton.getAttribute('aria-label')).toBe('Play text');
+    const playing = app['toggleReaderPlayback']();
     http.expectOne('http://127.0.0.1:17832/api/speech/stop').flush(null);
     await new Promise(resolve => setTimeout(resolve, 0));
-    http.expectOne('http://127.0.0.1:17832/api/speech/play/1').flush({ queued: true });
-    await resumed;
+    http.expectOne('http://127.0.0.1:17832/api/speech/play/1?restart=true').flush({ queued: true });
+    await playing;
     http.verify();
   });
 
