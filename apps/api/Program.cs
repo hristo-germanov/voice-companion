@@ -11,6 +11,8 @@ builder.Logging.AddConsole();
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddHttpClient();
+builder.Services.AddHttpClient(LocalSpeechClient.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(60))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("LocalExtension", policy =>
@@ -39,8 +41,8 @@ builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite(connectionString);
 });
 
-builder.Services.AddSingleton<KokoroSpeechClient>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<KokoroSpeechClient>());
+builder.Services.AddSingleton<LocalSpeechClient>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<LocalSpeechClient>());
 builder.Services.AddSingleton<ISpeechQueue, SpeechQueue>();
 builder.Services.AddSingleton<IMessageDeduper, MessageDeduper>();
 builder.Services.AddSingleton<IStabilityBuffer, StabilityBuffer>();

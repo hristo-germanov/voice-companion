@@ -16,8 +16,11 @@ flowchart LR
   UI[Angular dashboard] -->|Settings, history, controls, polling| API[API controllers]
   API --> DB
   API --> Queue
+  Queue --> AI[Local AI voices]
+  AI --> Kokoro[Kokoro English worker]
+  AI --> Bulgarian[Optional bgmtts Bulgarian worker]
+  AI --> Player[Buffered WAV player]
   Queue --> Local[Windows SpeechSynthesizer]
-  Queue --> Edge[edge-tts process + NAudio]
   Queue --> Cloud[OpenAI HTTP + SoundPlayer]
   Queue -->|Speech events and completion| DB
 ```
@@ -40,9 +43,9 @@ The deduper result returned as `shouldSpeak` means text changed according to tha
 `SpeechQueue` is a hosted background service with an unbounded in-memory channel. It processes one item at a time and loads runtime settings from SQLite for each item. History Play bypasses capture eligibility and enqueues stored text directly.
 
 - Local mode uses Windows `SpeechSynthesizer` and its progress events.
-- Edge mode splits text into segments, invokes `edge-tts`, writes temporary audio, and plays it with NAudio. Position is estimated from audio duration.
+- **Local AI voices** selects one engine for the whole recording using the reading language setting and the text. English uses Kokoro. Bulgarian uses `bgmtts` in a separate Python environment.
+- The API starts and warms both installed workers in the background. Each serves authenticated synthesis requests on loopback. `BufferedSpeech` starts playback as soon as the first WAV chunk is ready. It regenerates prefetched audio if the chosen voice or speed changes before the item starts. Kokoro returns word timings. The Bulgarian worker returns audio and duration for playback and seeking.
 - Cloud mode splits text and sends each segment to the hard-coded OpenAI speech endpoint. It requests WAV audio and plays the response synchronously through Windows `SoundPlayer`. Pause takes effect between segments.
-- Edge and Cloud split text at newlines and `.`, `!`, `?`; delimiters are removed. Tracker offsets are therefore approximate.
 - Speech-event statuses include `queued`, `started`, `completed`, `skipped`, and `failed`. Events are created when processing begins, rather than as a durable queue at initial enqueue time. Successful completion updates the message's `SpokeAt`.
 
 ## Persistence and runtime state
@@ -71,4 +74,4 @@ The deduper result returned as `shouldSpeak` means text changed according to tha
 
 Only capture checks `X-Reader-Token`. Settings, history, speech controls, voices, and diagnostics do not require that token. CORS permits ChatGPT domains and localhost/127.0.0.1 on port 4200; it is not authentication. Keep the current service on loopback.
 
-Captured text and the Cloud API key are stored in SQLite without application-level encryption. Settings GET returns stored values, including that key. Extension settings use `chrome.storage.sync`. Local speech stays on the machine; Edge and Cloud send spoken text to their services. See [configuration](configuration.md).
+Captured text and the Cloud API key are stored in SQLite without application-level encryption. Settings GET returns stored values, including that key. Extension settings use `chrome.storage.sync`. Local synthesis stays on the machine. Cloud sends spoken text to its service. See [configuration](configuration.md).

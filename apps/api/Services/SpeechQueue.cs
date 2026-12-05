@@ -30,7 +30,7 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<SpeechQueue> _logger;
-    private readonly KokoroSpeechClient _kokoro;
+    private readonly LocalSpeechClient _localSpeech;
     private SpeechSynthesizer? _synthesizer;
     private SoundPlayer? _cloudPlayer;
     private WaveOutEvent? _edgeOutput;
@@ -60,13 +60,13 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
         IServiceScopeFactory scopeFactory,
         IHttpClientFactory httpClientFactory,
         ILogger<SpeechQueue> logger,
-        KokoroSpeechClient kokoro)
+        LocalSpeechClient localSpeech)
     {
         _options = options.Value;
         _scopeFactory = scopeFactory;
         _httpClientFactory = httpClientFactory;
         _logger = logger;
-        _kokoro = kokoro;
+        _localSpeech = localSpeech;
     }
 
     public void Enqueue(string messageId, string text, double startSeconds = 0)
@@ -274,12 +274,11 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
     {
         var settings = await LoadRuntimeSettings(item.Cancellation.Token);
         if (settings.Mode != "kokoro") return null;
-        return CreateBuffer(item, settings);
+        return CreateBuffer(item, settings.LocalVoiceFor(item.Text), settings.KokoroSpeed);
     }
 
-    private BufferedSpeech CreateBuffer(SpeechQueueEntry item, RuntimeSpeechSettings settings) =>
-        new(item.Text, settings.KokoroVoice, settings.KokoroSpeed,
-            (part, path, ct) => _kokoro.GenerateAsync(part.Text, settings.KokoroVoice, settings.KokoroSpeed, path, ct),
+    private BufferedSpeech CreateBuffer(SpeechQueueEntry item, string voice, double speed) =>
+        new(item.Text, voice, speed, (part, path, ct) => _localSpeech.GenerateAsync(part.Text, voice, speed, path, ct),
             item.Cancellation.Token);
 
     private static async Task ReleaseAsync(SpeechQueueEntry item)
@@ -392,10 +391,12 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
         var startedAt = DateTimeOffset.UtcNow;
         await MarkSpeechStarted(speechEvent, startedAt, ct);
         var runtimeSettings = await LoadRuntimeSettings(ct);
+        var localVoice = runtimeSettings.Mode == "kokoro" ? runtimeSettings.LocalVoiceFor(item.Text) : null;
         lock (_playbackLock)
         {
             ct.ThrowIfCancellationRequested();
-            _currentMode = runtimeSettings.Mode;
+            _currentMode = localVoice is not null && LocalSpeechClient.IsBulgarianVoice(localVoice)
+                ? "bulgarian" : runtimeSettings.Mode;
         }
 
         if (runtimeSettings.Mode == "cloud")
@@ -404,9 +405,9 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
             ClearCurrentPlaybackState();
             return;
         }
-        if (runtimeSettings.Mode == "kokoro")
+        if (localVoice is not null)
         {
-            await SpeakKokoro(item, runtimeSettings, speechEvent, ct);
+            await SpeakBuffered(item, localVoice, runtimeSettings.KokoroSpeed, speechEvent, ct);
             return;
         }
         if (runtimeSettings.Mode == "edge")
@@ -502,18 +503,18 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
         _currentSegmentText = null;
     }
 
-    private async Task SpeakKokoro(SpeechQueueEntry item, RuntimeSpeechSettings settings, int? eventId, CancellationToken ct)
+    private async Task SpeakBuffered(SpeechQueueEntry item, string voice, double speed, int? eventId, CancellationToken ct)
     {
         try
         {
             _isPreparingAudio = true;
             var buffer = item.Buffer is null ? null : await item.Buffer.WaitAsync(ct);
-            if (buffer is not null && (buffer.Voice != settings.KokoroVoice || buffer.Speed != settings.KokoroSpeed))
+            if (buffer is not null && (buffer.Voice != voice || buffer.Speed != speed))
             {
                 await buffer.DisposeAsync();
                 buffer = null;
             }
-            buffer ??= CreateBuffer(item, settings);
+            buffer ??= CreateBuffer(item, voice, speed);
             item.Buffer = Task.FromResult<BufferedSpeech?>(buffer);
             lock (_playbackLock)
             {
@@ -707,7 +708,7 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
             {
                 var path = Path.Combine(tempDir, $"seg-{index:D4}." + (settings.Mode == "kokoro" ? "wav" : "mp3"));
                 if (settings.Mode == "kokoro")
-                    await _kokoro.GenerateAsync(segments[index], settings.KokoroVoice, settings.KokoroSpeed, path, generation.Token);
+                    await _localSpeech.GenerateAsync(segments[index], settings.KokoroVoice, settings.KokoroSpeed, path, generation.Token);
                 else
                     await EdgeAudioGenerator.GenerateAsync(segments[index], settings.EdgeVoice,
                         settings.EdgeRatePercent, path, generation.Token);
@@ -881,6 +882,8 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
         var edgeRatePercent = _options.EdgeRatePercent;
         var kokoroVoice = _options.KokoroVoice;
         var kokoroSpeed = _options.KokoroSpeed;
+        var kokoroLanguage = _options.KokoroLanguage;
+        var bulgarianVoice = _options.BulgarianVoice;
 
         using (var scope = _scopeFactory.CreateScope())
         {
@@ -898,7 +901,8 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
                     x.Key == "speech.cloud.speed" ||
                     x.Key == "speech.edge.voice" ||
                     x.Key == "speech.edge.rate_percent" ||
-                    x.Key == "speech.kokoro.voice" || x.Key == "speech.kokoro.speed")
+                    x.Key == "speech.kokoro.voice" || x.Key == "speech.kokoro.speed" ||
+                    x.Key == "speech.kokoro.language" || x.Key == "speech.bulgarian.voice")
                 .ToListAsync(ct);
 
             var modeRaw = settings.FirstOrDefault(x => x.Key == "speech.mode")?.Value?.Trim().ToLowerInvariant();
@@ -957,6 +961,8 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
 
             var edgeRateRaw = settings.FirstOrDefault(x => x.Key == "speech.edge.rate_percent")?.Value;
             kokoroVoice = settings.FirstOrDefault(x => x.Key == "speech.kokoro.voice")?.Value ?? kokoroVoice;
+            kokoroLanguage = settings.FirstOrDefault(x => x.Key == "speech.kokoro.language")?.Value ?? kokoroLanguage;
+            bulgarianVoice = settings.FirstOrDefault(x => x.Key == "speech.bulgarian.voice")?.Value ?? bulgarianVoice;
             if (double.TryParse(settings.FirstOrDefault(x => x.Key == "speech.kokoro.speed")?.Value,
                 System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsedKokoroSpeed))
                 kokoroSpeed = parsedKokoroSpeed;
@@ -978,7 +984,9 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
             edgeVoice,
             Math.Clamp(edgeRatePercent, -50, 100),
             kokoroVoice == "af_bella" ? "af_bella" : "af_heart",
-            double.IsFinite(kokoroSpeed) ? Math.Clamp(kokoroSpeed, 0.5, 2.0) : 1.0);
+            double.IsFinite(kokoroSpeed) ? Math.Clamp(kokoroSpeed, 0.5, 2.0) : 1.0,
+            kokoroLanguage,
+            bulgarianVoice == "man" ? "man" : "woman");
     }
 
     private async Task<int?> CreateSpeechEvent(string messageId, CancellationToken ct)
@@ -1130,6 +1138,12 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
         string EdgeVoice,
         int EdgeRatePercent,
         string KokoroVoice,
-        double KokoroSpeed);
+        double KokoroSpeed,
+        string KokoroLanguage,
+        string BulgarianVoice)
+    {
+        public string LocalVoiceFor(string text) =>
+            LocalSpeechLanguage.UsesBulgarian(text, KokoroLanguage) ? BulgarianVoice : KokoroVoice;
+    }
 
 }

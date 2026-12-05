@@ -1,4 +1,4 @@
-"""Kokoro protocol stub that withholds later audio during the startup check."""
+"""Silent local speech stub for buffering and routing checks."""
 
 import base64
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -11,15 +11,21 @@ import time
 import wave
 
 
+ENGINE = 'Bulgarian' if 'BULGARIAN_TOKEN' in os.environ else 'Kokoro'
+RECORD_REQUESTS = os.environ.get('PLAYBACK_TEST_ROUTING') == '1'
+
+
 class Handler(BaseHTTPRequestHandler):
     requested_first = False
 
     def do_POST(self):
-        if self.path != '/synthesize' or self.headers.get('X-Kokoro-Token') != os.environ['KOKORO_TOKEN']:
+        if self.path != '/synthesize' or self.headers.get(f'X-{ENGINE}-Token') != os.environ[f'{ENGINE.upper()}_TOKEN']:
             self.send_error(403)
             return
         request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-        if not Handler.requested_first:
+        if RECORD_REQUESTS:
+            Path(f'{ENGINE.lower()}-request.json').write_text(json.dumps(request), encoding='utf-8')
+        elif not Handler.requested_first:
             Handler.requested_first = True
             if len(request['text']) > 400:
                 self.send_error(422, 'First chunk exceeded 400 characters')

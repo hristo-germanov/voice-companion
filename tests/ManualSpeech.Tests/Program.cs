@@ -1,5 +1,6 @@
 using ChatGPTVoiceCompanion.Controllers;
 using ChatGPTVoiceCompanion.Data;
+using ChatGPTVoiceCompanion.Options;
 using ChatGPTVoiceCompanion.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
@@ -84,13 +85,31 @@ Check(string.Concat(chunks) == longText.Trim(), "Chunking must not lose or repea
 Check(string.Concat(EdgeSpeechText.Split(new string('a', 50000))) == new string('a', 50000),
     "Unbroken long text must not be lost");
 Console.WriteLine("Edge text segmentation regression checks passed.");
-Check(new ChatGPTVoiceCompanion.Options.SpeechOptions().Mode == "kokoro", "Default engine must be Kokoro");
-Check(new ChatGPTVoiceCompanion.Options.SpeechOptions().KokoroVoice == "af_heart", "Default voice must be Heart");
+var speechOptions = new SpeechOptions();
+Check(speechOptions.Mode == "kokoro", "Default engine must be Kokoro");
+Check(speechOptions.KokoroVoice == "af_heart", "Default English voice must be Heart");
+Check(speechOptions.KokoroLanguage == "auto" && speechOptions.BulgarianVoice == "woman",
+    "Default to automatic language selection and the female Bulgarian voice");
 foreach (var mode in new string?[] { null, "", "edge", "kokoro", "unknown" })
-    Check(ChatGPTVoiceCompanion.Options.SpeechOptions.NormalizeMode(mode) == "kokoro", "Legacy and missing engines must use Kokoro");
-Check(ChatGPTVoiceCompanion.Options.SpeechOptions.NormalizeMode("local") == "local", "Preserve Windows mode");
-Check(ChatGPTVoiceCompanion.Options.SpeechOptions.NormalizeMode("cloud") == "cloud", "Preserve cloud mode");
+    Check(SpeechOptions.NormalizeMode(mode) == "kokoro", "Legacy and missing engines must use Kokoro");
+Check(SpeechOptions.NormalizeMode("local") == "local", "Preserve Windows mode");
+Check(SpeechOptions.NormalizeMode("cloud") == "cloud", "Preserve cloud mode");
 Console.WriteLine("Kokoro default and legacy-mode regression checks passed.");
+
+Check(LocalSpeechLanguage.UsesBulgarian("Днес ще четем за Windows 11 и новите функции.", "auto"),
+    "Automatic mode must use Bulgarian for mostly Bulgarian text with English terms");
+Check(LocalSpeechLanguage.UsesBulgarian("Това е изборът ѝ в 12:30.", null),
+    "Unset language must route Bulgarian text to the Bulgarian engine");
+Check(LocalSpeechLanguage.UsesBulgarian("ѝ 123 😊", "unknown"),
+    "Unknown language settings must use automatic detection, including Bulgarian grave i");
+Check(!LocalSpeechLanguage.UsesBulgarian("The next word is здравей.", "auto"),
+    "Automatic mode must preserve English for mostly English text");
+Check(!LocalSpeechLanguage.UsesBulgarian("𝔄 ъ", "auto"),
+    "Supplementary Unicode letters count toward the automatic language result, and a tie uses English");
+Check(!LocalSpeechLanguage.UsesBulgarian("123?", "auto"), "Numbers alone must preserve English in automatic mode");
+Check(!LocalSpeechLanguage.UsesBulgarian("Здравейте!", " EN "), "English override must take precedence after normalization");
+Check(LocalSpeechLanguage.UsesBulgarian("Windows 11", "bg"), "Bulgarian override must take precedence");
+Console.WriteLine("Local speech language routing checks passed.");
 
 var work = new SpeechWorkQueue();
 var firstQueued = new SpeechQueueEntry("1", "First");

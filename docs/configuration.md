@@ -29,6 +29,9 @@ ASP.NET Core also uses its standard environment-variable configuration, for exam
 | `Speech:KokoroVoice`, `Speech:KokoroSpeed` | `af_heart`, `1.0` |
 | `Speech:KokoroPythonPath`, `Speech:KokoroWorkerPath` | Relative to API content root: `../../artifacts/coqui-venv/Scripts/python.exe`, `../../scripts/kokoro-worker.py` |
 | `Speech:KokoroPort` | Loopback-only port `17835` for the resident worker |
+| `Speech:KokoroLanguage`, `Speech:BulgarianVoice` | `auto`, `woman` |
+| `Speech:BulgarianPythonPath`, `Speech:BulgarianWorkerPath`, `Speech:BulgarianModelPath` | Relative to API content root: `../../artifacts/bulgarian-venv/Scripts/python.exe`, `../../scripts/bulgarian-worker.py`, `../../artifacts/bulgarian-model-files` |
+| `Speech:BulgarianPort` | Loopback-only port `17836` for the optional Bulgarian worker |
 | `Speech:Rate`, `Speech:Volume`, `Speech:Voice` | `0`, `100`, empty (Windows default voice) |
 | `Speech:EdgeVoice`, `Speech:EdgeRatePercent` | `en-US-AndrewMultilingualNeural`, `0` |
 | `Speech:CloudModel`, `Speech:CloudVoice`, `Speech:CloudSpeed` | `gpt-4o-mini-tts`, `alloy`, `1.0` |
@@ -43,7 +46,9 @@ All values are strings. `PUT /api/settings` upserts a key/value pair; it require
 | --- | --- | --- |
 | `speech.mode` | `kokoro` (default), `local`, `cloud`; old `edge` maps to Kokoro | Worker selection |
 | `speech.kokoro.voice` | `af_heart` (Heart US) or `af_bella` (Bella US); Heart fallback | Local Kokoro voice |
-| `speech.kokoro.speed` | `1.0`; 0.5 through 2.0 | Kokoro speed multiplier |
+| `speech.kokoro.speed` | `1.0`; 0.5 through 2.0 | Local AI voice speed multiplier |
+| `speech.kokoro.language` | `auto`, `en`, `bg` | Route mainly Bulgarian Cyrillic text to Bulgarian automatically, or force English or Bulgarian |
+| `speech.bulgarian.voice` | `woman` or `man` | Offline Bulgarian voice |
 | `speech.read_assistant` | `true` | Automatic assistant reading eligibility |
 | `speech.read_user` | `false` | Capture eligibility flag; automatic user playback is currently blocked by the stability worker |
 | `speech.voice` | Empty | Windows voice name |
@@ -58,9 +63,9 @@ All values are strings. `PUT /api/settings` upserts a key/value pair; it require
 
 ## Mode defaults
 
-The UI and backend default to Kokoro with Heart US. Bella US is the other supported Kokoro voice. Saved Windows and Cloud modes are preserved. Old Edge mode values map to Kokoro; the dashboard no longer requests Edge voice lists. Voice and speed settings are applied when a queued message starts, so a change does not restart current playback.
+The UI defaults to **Local AI voices**, stored as `kokoro`. English uses Heart US by default and also offers Bella US. **Automatic** selects the Bulgarian engine when Bulgarian Cyrillic letters outnumber other letters across the recording. The explicit language choices override that heuristic. Saved Windows and Cloud modes retain their separate settings, and legacy Edge mode values map to Local AI voices. Language, voice, and speed settings are applied when a queued message starts.
 
-Kokoro is a resident Python process owned by the API. It binds only to loopback, requires a per-process token on synthesis requests, and runs from local model files in offline mode. Stop cancels the API request/playback; any small in-flight generation finishes locally, and the worker stays loaded. Normal API shutdown stops its worker.
+Kokoro and the optional Bulgarian engine run in separate resident Python processes owned by the API. The workers bind to loopback, require per-process tokens on synthesis requests, and use local model files in offline mode. Stop cancels playback and pending API requests. Any in-flight generation finishes locally and the workers stay loaded until API shutdown.
 
 ## Changing ports
 

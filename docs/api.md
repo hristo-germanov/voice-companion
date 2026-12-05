@@ -8,7 +8,7 @@ Only `POST /api/capture/event` checks `X-Reader-Token`, which must match `Api:Ap
 
 | Method | Route | Result |
 | --- | --- | --- |
-| GET | `/api/health` | `{"status":"ok"}` |
+| GET | `/api/health` | `status: "ok"` and `bulgarianStatus` |
 | POST | `/api/capture/event` | Saves/updates capture; returns `messageId`, `shouldSpeak` |
 | GET | `/api/history?limit=50` | Recent captured messages, newest ID first; limit clamped to 1–500 |
 | DELETE | `/api/history/{id}` | Deletes the text, saved progress and associated speech events; cancels its active playback and removes all queued copies. Returns 204, or 404 when absent. |
@@ -28,9 +28,11 @@ Only `POST /api/capture/event` checks `X-Reader-Token`, which must match `Api:Ap
 | GET | `/api/speech/queue` | Ordered waiting entries: queue `id`, `messageId`, text, buffering status, prepared/total parts and voice |
 | DELETE | `/api/speech/queue/{id}` | Removes and cancels one waiting entry; 404 if already started/removed |
 | DELETE | `/api/speech/queue` | Clears waiting entries while preserving current playback |
-| POST | `/api/speech/seek` | Body `{"seconds":15,"relative":true}` or absolute seconds; seeks in buffered Kokoro audio and returns tracker |
+| POST | `/api/speech/seek` | Body `{"seconds":15,"relative":true}` or absolute seconds. Seeks in buffered local AI audio and returns the tracker. |
 | GET | `/api/speech/diagnostics` | Stored mode and latest speech event, or null event |
 | POST | `/api/speech/diagnostics/clear-latest-error` | Clears latest event's error text only |
+
+The health endpoint reports the optional Bulgarian worker as `not-installed`, `loading`, `ready`, or `failed`. The API can report `status: "ok"` in all four cases.
 
 ## Capture request
 
@@ -68,7 +70,7 @@ Example success (IDs vary):
 
 History also returns `playbackPositionSeconds`, `playbackDurationSeconds`, `playbackProgressPercent` and `playbackCompleted`. Partial progress is saved about every two seconds and at Pause, Stop, Skip and seek. Natural completion is stored as 100%. Playing an incomplete stored message resumes its saved audio position; append `?restart=true` to start over. Waiting queues and generated audio are session-only, while history/progress survives restart.
 
-For Kokoro the tracker includes `currentWord` (`start`, `length` in UTF-16 offsets), `positionSeconds`, `bufferedSeconds`, and `isFullyBuffered`. Word timestamps come from Kokoro and are selected using the audio device's played sample position. Seek clamps to the generated prefix until the whole recording is buffered. The UI polls this lightweight tracker every 100 ms; history/diagnostics refresh less frequently.
+The tracker reports `currentMode` as `kokoro` for English Kokoro playback or `bulgarian` for the offline Bulgarian engine. Both report `positionSeconds`, `bufferedSeconds`, and `isFullyBuffered`. Kokoro supplies `currentWord` (`start` and `length` in UTF-16 offsets) based on the audio samples played. For Bulgarian, `currentWord` is null. Seeking clamps to the generated prefix until the whole recording is buffered. The UI polls the tracker every 100 ms.
 
 History returns an array of `id`, `role`, `text`, `sourceMessageId`, `createdAt`, `updatedAt`, and nullable `spokeAt`. Timestamps are serialized date/time values. `spokeAt` records successful completion, not queue entry.
 
@@ -90,9 +92,9 @@ An idle tracker looks like:
 }
 ```
 
-The current message ID is a string. Segment indexes during segmented playback start at 1. Position is an estimate rather than an audio timestamp or exact word alignment. The tracker also includes `isPreparingAudio`, which distinguishes Edge generation/buffering from playback. Long Edge messages use bounded chunks and prefetch the next chunk while the current audio plays. Repeat requests are ignored while playback is active, paused, or already queued.
+The current message ID is a string. Segment indexes during segmented playback start at 1. The tracker includes `isPreparingAudio`, which distinguishes buffering from playback. Repeat requests are ignored while playback is active, paused, or already queued.
 
-Diagnostics returns `{"mode":"local","latestEvent":null}` before events/settings exist. When present, `latestEvent` has `id`, `messageId`, `status`, `startedAt`, `endedAt`, and `error`. The reported mode comes from the saved setting with a Local fallback; it is not a live worker-mode measurement.
+Diagnostics returns `{"mode":"kokoro","latestEvent":null}` before events and settings exist. When present, `latestEvent` has `id`, `messageId`, `status`, `startedAt`, `endedAt`, and `error`. The reported mode comes from the saved setting. To identify the engine currently playing, use the tracker.
 
 Clear-error returns `{"cleared":true,"eventId":123}`, or `{"cleared":false,"reason":"no_events"}`. It leaves the event's status unchanged.
 
@@ -107,10 +109,10 @@ Invoke-RestMethod "$apiUrl/api/history?limit=10" -TimeoutSec 10
 Invoke-RestMethod "$apiUrl/api/speech/tracker" -TimeoutSec 10
 ```
 
-Persist the Edge mode explicitly (changes a setting):
+Select the male Bulgarian voice for future Bulgarian readings:
 
 ```powershell
-$settingBody = @{ key = 'speech.mode'; value = 'edge' } | ConvertTo-Json
+$settingBody = @{ key = 'speech.bulgarian.voice'; value = 'man' } | ConvertTo-Json
 Invoke-RestMethod "$apiUrl/api/settings" -Method Put -ContentType 'application/json' -Body $settingBody
 ```
 

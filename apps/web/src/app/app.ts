@@ -1,10 +1,17 @@
-import { DatePipe } from '@angular/common';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild, afterRenderEffect, computed, signal, viewChild } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 type Role = 'assistant' | 'user' | 'manual';
 type SpeechMode = 'local' | 'cloud' | 'kokoro';
+type ReadingLanguage = 'auto' | 'en' | 'bg';
+type BulgarianVoice = 'woman' | 'man';
+type BulgarianStatus = 'not-installed' | 'loading' | 'ready' | 'failed';
+
+const readingLanguageLabels: Record<ReadingLanguage, string> = {
+  auto: 'Automatic', en: 'English (US)', bg: 'Bulgarian'
+};
 
 interface Voice {
   name: string;
@@ -56,7 +63,7 @@ interface SpeechDiagnostics {
 }
 
 interface SpeechTracker {
-  currentMode?: SpeechMode | 'edge' | null;
+  currentMode?: SpeechMode | 'bulgarian' | 'edge' | null;
   currentWord?: { start: number; length: number } | null;
   positionSeconds?: number;
   bufferedSeconds?: number;
@@ -83,7 +90,7 @@ interface TrackerHighlight {
 
 @Component({
   selector: 'app-root',
-  imports: [DatePipe],
+  imports: [DatePipe, NgTemplateOutlet],
   templateUrl: './app.html',
   styleUrls: ['./app.css', './player.css', './queue.css']
 })
@@ -112,12 +119,21 @@ export class App implements OnInit, OnDestroy {
   protected readonly autoScroll = signal(true);
   protected readonly hasActivePlayback = computed(() => !!(this.speechTracker()?.currentMessageId ||
     this.speechTracker()?.isSpeaking || this.speechTracker()?.isPaused || this.pendingSpeech().length));
-  protected readonly voiceLanguage = computed(() => this.speechMode() === 'kokoro' ? 'English (US)'
-    : this.speechMode() === 'cloud' ? 'Automatic from text'
-    : this.voices().find(voice => voice.name === this.selectedVoice())?.culture ?? 'System default');
-  protected readonly voiceLabel = computed(() => this.speechMode() === 'kokoro'
-    ? this.kokoroVoice() === 'af_bella' ? 'Bella' : 'Heart'
-    : this.speechMode() === 'cloud' ? this.cloudVoice() : this.selectedVoice() || 'System voice');
+  protected readonly voiceLanguage = computed(() => {
+    if (this.speechMode() === 'kokoro') return readingLanguageLabels[this.readingLanguage()];
+    if (this.speechMode() === 'cloud') return 'Automatic from text';
+    return this.voices().find(voice => voice.name === this.selectedVoice())?.culture ?? 'System default';
+  });
+  protected readonly voiceLabel = computed(() => {
+    if (this.speechMode() === 'cloud') return this.cloudVoice();
+    if (this.speechMode() === 'local') return this.selectedVoice() || 'System voice';
+    const englishVoice = this.kokoroVoice() === 'af_bella' ? 'Bella' : 'Heart';
+    switch (this.readingLanguage()) {
+      case 'en': return englishVoice;
+      case 'bg': return this.bulgarianVoice() === 'man' ? 'Male voice' : 'Female voice';
+      case 'auto': return `${englishVoice} + Bulgarian`;
+    }
+  });
   protected readonly queueBusy = signal(false);
   protected readonly seekDraft = signal<number | null>(null);
   protected readonly timelineDuration = computed(() => {
@@ -142,8 +158,9 @@ export class App implements OnInit, OnDestroy {
     const tracker = this.speechTracker();
     if (!this.connected()) return 'Offline';
     if (tracker?.isPaused) return 'Paused';
-    if (tracker?.isPreparingAudio) return tracker.currentCharIndex > 0 ? 'Preparing next part' : 'Preparing audio';
-    if (tracker?.isSpeaking) return tracker.currentCharIndex > 0 ? 'Reading aloud' : 'Preparing audio';
+    const playbackStarted = (tracker?.positionSeconds ?? 0) > 0 || (tracker?.currentCharIndex ?? 0) > 0;
+    if (tracker?.isPreparingAudio) return playbackStarted ? 'Preparing next part' : 'Preparing audio';
+    if (tracker?.isSpeaking) return playbackStarted ? 'Reading aloud' : 'Preparing audio';
     return 'Ready to listen';
   });
 
@@ -201,9 +218,16 @@ export class App implements OnInit, OnDestroy {
   protected readonly cloudModel = signal('gpt-4o-mini-tts');
   protected readonly cloudVoice = signal('alloy');
   protected readonly cloudSpeed = signal(1);
+  protected readonly readingLanguage = signal<ReadingLanguage>('auto');
   protected readonly kokoroVoice = signal('af_heart');
+  protected readonly bulgarianVoice = signal<BulgarianVoice>('woman');
+  protected readonly bulgarianStatus = signal<BulgarianStatus | null>(null);
   protected readonly kokoroSpeed = signal(1);
-  protected readonly speechDiagnostics = signal<SpeechDiagnostics | null>(null);
+  private readonly speechDiagnostics = signal<SpeechDiagnostics | null>(null);
+  protected readonly latestPlaybackFailure = computed(() => {
+    const event = this.speechDiagnostics()?.latestEvent;
+    return event?.status === 'failed' ? event : null;
+  });
   protected readonly speechTracker = signal<SpeechTracker | null>(null);
   protected readonly historyLimit = signal(50);
   protected readonly trackerHighlight = computed<TrackerHighlight>(() => this.calculateTrackerHighlight());
@@ -221,8 +245,10 @@ export class App implements OnInit, OnDestroy {
     const tracker = this.speechTracker();
     if (tracker?.currentMessageId) return tracker.isPaused
       ? `Paused \u00b7 ${this.readerProgress()}% read` : this.playbackLabel();
-    if (this.startingMessageId() === this.readerItem()?.id) return 'Preparing audio';
-    return this.readerItem()?.playbackCompleted ? 'Finished' : this.readerText() ? 'Stopped' : 'Ready to listen';
+    const item = this.readerItem();
+    if (item && this.latestPlaybackFailure()?.messageId === item.id) return 'Playback failed';
+    if (this.startingMessageId() === item?.id) return 'Preparing audio';
+    return item?.playbackCompleted ? 'Finished' : this.readerText() ? 'Stopped' : 'Ready to listen';
   });
   protected readonly readerHighlight = computed<TrackerHighlight>(() => {
     if (this.autoScroll() && this.speechTracker()?.currentMessageId) {
@@ -392,6 +418,18 @@ export class App implements OnInit, OnDestroy {
     await this.putSetting('speech.kokoro.voice', voice);
   }
 
+  protected async setReadingLanguage(value: string): Promise<void> {
+    const language = this.parseReadingLanguage(value);
+    this.readingLanguage.set(language);
+    await this.putSetting('speech.kokoro.language', language);
+  }
+
+  protected async setBulgarianVoice(value: string): Promise<void> {
+    const voice = value === 'man' ? value : 'woman';
+    this.bulgarianVoice.set(voice);
+    await this.putSetting('speech.bulgarian.voice', voice);
+  }
+
   protected async setKokoroSpeed(value: string): Promise<void> {
     const parsed = Number(value);
     const speed = Number.isFinite(parsed) ? Math.min(2, Math.max(0.5, parsed)) : 1;
@@ -488,6 +526,7 @@ export class App implements OnInit, OnDestroy {
       const shouldRefreshHistory = this.liveRefreshTick % 3 === 0;
 
       const tasks: Array<Promise<void>> = [this.loadDiagnostics(), this.loadQueue()];
+      if (this.bulgarianStatus() === 'loading') tasks.push(this.checkHealth());
       if (shouldRefreshHistory) {
         tasks.push(this.loadHistory(this.historyLimit()));
       }
@@ -500,7 +539,8 @@ export class App implements OnInit, OnDestroy {
   }
 
   private async checkHealth(): Promise<void> {
-    await firstValueFrom(this.http.get(`${this.apiBase}/api/health`));
+    const health = await firstValueFrom(this.http.get<{ bulgarianStatus?: BulgarianStatus }>(`${this.apiBase}/api/health`));
+    this.bulgarianStatus.set(health?.bulgarianStatus ?? null);
     this.connected.set(true);
   }
 
@@ -528,7 +568,9 @@ export class App implements OnInit, OnDestroy {
     this.cloudModel.set(map.get('speech.cloud.model') ?? 'gpt-4o-mini-tts');
     this.cloudVoice.set(map.get('speech.cloud.voice') ?? 'alloy');
     this.cloudSpeed.set(this.parseFloat(map.get('speech.cloud.speed'), 1, 0.25, 4));
+    this.readingLanguage.set(this.parseReadingLanguage(map.get('speech.kokoro.language')));
     this.kokoroVoice.set(map.get('speech.kokoro.voice') === 'af_bella' ? 'af_bella' : 'af_heart');
+    this.bulgarianVoice.set(map.get('speech.bulgarian.voice') === 'man' ? 'man' : 'woman');
     this.kokoroSpeed.set(this.parseFloat(map.get('speech.kokoro.speed'), 1, 0.5, 2));
   }
 
@@ -559,6 +601,8 @@ export class App implements OnInit, OnDestroy {
       this.http.get<SpeechDiagnostics>(`${this.apiBase}/api/speech/diagnostics`)
     );
     this.speechDiagnostics.set(data);
+    const failure = this.latestPlaybackFailure();
+    if (failure && this.startingMessageId() === failure.messageId) this.startingMessageId.set(null);
   }
 
   private async loadTracker(): Promise<void> {
@@ -707,6 +751,11 @@ export class App implements OnInit, OnDestroy {
     return raw === 'cloud' || raw === 'local' ? raw : 'kokoro';
   }
 
+  private parseReadingLanguage(raw: string | undefined): ReadingLanguage {
+    const language = raw?.trim().toLowerCase();
+    return language === 'en' || language === 'bg' ? language : 'auto';
+  }
+
   private calculateTrackerHighlight(): TrackerHighlight {
     const tracker = this.speechTracker();
     const text = tracker?.currentText ?? '';
@@ -720,7 +769,7 @@ export class App implements OnInit, OnDestroy {
       return { before: text.slice(0, start), current: text.slice(start, end), after: text.slice(end) };
     }
     const mode = tracker?.currentMode === undefined ? this.speechMode() : tracker.currentMode;
-    if (mode === null || mode === 'kokoro') return { before: text, current: '', after: '' };
+    if (mode === null || mode === 'kokoro' || mode === 'bulgarian') return { before: text, current: '', after: '' };
 
     const rawIndex = tracker?.currentCharIndex ?? 0;
     const index = Math.max(0, Math.min(text.length, rawIndex));

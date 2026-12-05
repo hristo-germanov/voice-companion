@@ -67,7 +67,7 @@
       <section class="player card reader-panel" aria-labelledby="reader-heading">
         <div class="section-heading">
           <div><p class="eyebrow">NOW LISTENING</p><h2 id="reader-heading">Reading space</h2></div>
-          @if (readerText()) { <label class="follow-toggle"><input type="checkbox" [checked]="autoScroll()" (change)="autoScroll.set($any($event.target).checked)" /> Follow along</label> }
+          @if (readerText() && speechTracker()?.currentMode !== 'bulgarian') { <label class="follow-toggle"><input type="checkbox" [checked]="autoScroll()" (change)="autoScroll.set($any($event.target).checked)" /> Follow along</label> }
         </div>
         @if (readerText()) {
           <div #reader class="word-reader" aria-label="Reading text"><span>{{ readerHighlight().before }}</span><mark>{{ readerHighlight().current }}</mark><span>{{ readerHighlight().after }}</span></div>
@@ -93,8 +93,14 @@
           @if (pendingSpeech().length) { <button type="button" class="secondary" (click)="skip()">Next recording →</button> }
         </section>
         }
-        @if (speechDiagnostics()?.latestEvent?.status === 'failed') { <details class="error-note"><summary>Playback failed. Show details</summary><p>{{ speechDiagnostics()?.latestEvent?.error }}</p><button type="button" class="text-button" (click)="clearLatestError()">Dismiss</button></details> }
       </section>
+      }
+      @if (latestPlaybackFailure()?.error; as error) {
+        <details class="error-note">
+          <summary>Playback failed. Show details</summary>
+          <p>{{ error }}</p>
+          <button type="button" class="text-button" (click)="clearLatestError()">Dismiss</button>
+        </details>
       }
 
         <section class="library" aria-labelledby="history-title">
@@ -141,10 +147,9 @@
   <button type="button" class="voice-bubble" popovertarget="quick-voice" aria-label="Open voice and language settings"><span>Voice &amp; language</span><small>{{ voiceLabel() }} / {{ voiceLanguage() }}</small></button>
   <div id="quick-voice" #quickVoice popover="auto" class="voice-popover" aria-labelledby="quick-voice-title">
     <div class="section-heading"><h2 id="quick-voice-title">Voice &amp; language</h2><button type="button" class="text-button" popovertarget="quick-voice" popovertargetaction="hide" aria-label="Close quick voice settings">Close</button></div>
-    <label class="input-row"><span>Mode</span><select [value]="speechMode()" (change)="setSpeechMode($any($event.target).value)"><option value="kokoro">Kokoro</option><option value="local">Windows voices</option><option value="cloud">OpenAI</option></select></label>
+    <label class="input-row"><span>Mode</span><select [value]="speechMode()" (change)="setSpeechMode($any($event.target).value)"><option value="kokoro">Local AI voices</option><option value="local">Windows voices</option><option value="cloud">OpenAI</option></select></label>
     @if (speechMode() === 'kokoro') {
-      <label class="input-row"><span>Voice</span><select [value]="kokoroVoice()" (change)="setKokoroVoice($any($event.target).value)"><option value="af_heart">Heart</option><option value="af_bella">Bella</option></select></label>
-      <label class="input-row"><span>Speed</span><input type="range" min="0.5" max="2" step="0.05" [value]="kokoroSpeed()" (change)="setKokoroSpeed($any($event.target).value)" /><strong>{{ kokoroSpeed() }}</strong></label>
+      <ng-container [ngTemplateOutlet]="localAiControls" [ngTemplateOutletContext]="{ languageHintId: 'quick-language-hint' }" />
     } @else if (speechMode() === 'local') {
       <label class="input-row"><span>Voice / language</span><select [value]="selectedVoice()" (change)="setVoice($any($event.target).value)"><option value="">System default</option>@for (voice of voices(); track voice.name) { <option [value]="voice.name">{{ voice.name }} ({{ voice.culture }})</option> }</select></label>
       <label class="input-row"><span>Speed</span><input type="range" min="-10" max="10" step="1" [value]="speechRate()" (change)="setSpeechRate($any($event.target).value)" /><strong>{{ speechRate() }}</strong></label>
@@ -152,7 +157,7 @@
       <label class="input-row"><span>Voice</span><input type="text" [value]="cloudVoice()" (change)="setCloudVoice($any($event.target).value)" /></label>
       <label class="input-row"><span>Speed</span><input type="range" min="0.25" max="4" step="0.05" [value]="cloudSpeed()" (change)="setCloudSpeed($any($event.target).value)" /><strong>{{ cloudSpeed() }}</strong></label>
     }
-    <p class="hint">Language: {{ voiceLanguage() }}.@if (speechMode() === 'kokoro') { Choose Windows voices for other installed languages. }</p>
+    @if (speechMode() !== 'kokoro') { <p class="hint">Language: {{ voiceLanguage() }}.</p> }
     <p class="hint">Changes apply to the next reading.</p>
     <button type="button" class="text-button" (click)="quickVoice.hidePopover(); settingsDialog.showModal()">More voice settings</button>
   </div>
@@ -167,7 +172,7 @@
         <select [value]="speechMode()" (change)="setSpeechMode($any($event.target).value)">
           <option value="local">Local (Windows voices)</option>
           <option value="cloud">Cloud (OpenAI TTS)</option>
-          <option value="kokoro">Kokoro (local · recommended)</option>
+          <option value="kokoro">Local AI voices (recommended)</option>
         </select>
       </label>
 
@@ -200,14 +205,19 @@
           Cloud mode uses OpenAI TTS and needs a valid API key.
         </p>
       } @else if (speechMode() === 'kokoro') {
-        <label class="input-row">
-          <span>Voice</span>
-          <select [value]="kokoroVoice()" (change)="setKokoroVoice($any($event.target).value)">
-            <option value="af_heart">Heart US (default)</option>
-            <option value="af_bella">Bella US</option>
-          </select>
-        </label>
-        <p class="hint">Both voices run on your computer. The model loads once at startup and stays ready for your next reading.</p>
+        <ng-container [ngTemplateOutlet]="localAiControls" [ngTemplateOutletContext]="{ languageHintId: 'dialog-language-hint' }" />
+        @if (readingLanguage() !== 'en') {
+          @if (bulgarianStatus() === 'loading') {
+            <p class="hint" role="status">Bulgarian voices are loading.</p>
+          } @else if (bulgarianStatus() !== 'ready') {
+            <p class="hint" role="status">
+              @if (bulgarianStatus() === 'failed') { Bulgarian voices could not load. }
+              @else if (bulgarianStatus() === 'not-installed') { Bulgarian voices are not installed. }
+              @else { Bulgarian voices need a one-time setup. }
+              Run <code>.\scripts\setup-bulgarian.ps1</code> in PowerShell from the project folder and restart Voice Companion.
+            </p>
+          }
+        }
       } @else {
       <label class="input-row">
         <span>Voice</span>
@@ -243,14 +253,7 @@
           (input)="setCloudSpeed($any($event.target).value)" />
         <strong>{{ cloudSpeed() }}</strong>
       </label>
-    } @else if (speechMode() === 'kokoro') {
-      <label class="input-row">
-        <span>Speed</span>
-        <input type="range" min="0.5" max="2" step="0.05" [value]="kokoroSpeed()"
-          (change)="setKokoroSpeed($any($event.target).value)" />
-        <strong>{{ kokoroSpeed() }}×</strong>
-      </label>
-    } @else {
+    } @else if (speechMode() === 'local') {
       <label class="input-row">
         <span>Speed</span>
         <input
@@ -267,4 +270,44 @@
     </div>
     <form method="dialog" class="dialog-footer"><button type="submit" class="primary">Done</button></form>
   </dialog>
+
+  <ng-template #localAiControls let-languageHintId="languageHintId">
+    <label class="input-row">
+      <span>Reading language</span>
+      <select name="reading-language" [value]="readingLanguage()"
+        [attr.aria-describedby]="readingLanguage() === 'auto' ? languageHintId : null"
+        (change)="setReadingLanguage($any($event.target).value)">
+        <option value="auto">Automatic</option>
+        <option value="en">English (US)</option>
+        <option value="bg">Bulgarian</option>
+      </select>
+    </label>
+    @if (readingLanguage() === 'auto') {
+      <p class="hint" [id]="languageHintId">Automatic uses the Bulgarian voice for mostly Bulgarian Cyrillic text and the English voice for other text.</p>
+    }
+    @if (readingLanguage() !== 'bg') {
+      <label class="input-row">
+        <span>English voice</span>
+        <select name="english-voice" [value]="kokoroVoice()" (change)="setKokoroVoice($any($event.target).value)">
+          <option value="af_heart">Heart US (default)</option>
+          <option value="af_bella">Bella US</option>
+        </select>
+      </label>
+    }
+    @if (readingLanguage() !== 'en') {
+      <label class="input-row">
+        <span>Bulgarian voice</span>
+        <select name="bulgarian-voice" [value]="bulgarianVoice()" (change)="setBulgarianVoice($any($event.target).value)">
+          <option value="woman">Female</option>
+          <option value="man">Male</option>
+        </select>
+      </label>
+    }
+    <label class="input-row">
+      <span>Speed</span>
+      <input type="range" min="0.5" max="2" step="0.05" [value]="kokoroSpeed()"
+        (change)="setKokoroSpeed($any($event.target).value)" />
+      <strong>{{ kokoroSpeed() }}×</strong>
+    </label>
+  </ng-template>
 </main>

@@ -34,10 +34,10 @@ For browser capture, load `apps/extension` as an unpacked extension and set its 
 | Mode | Requires | Text processing |
 | --- | --- | --- |
 | Local | Installed Windows speech voices | On this computer |
-| Kokoro (default) | Local Python environment and Kokoro-82M; Heart US / Bella US | On this computer |
+| Local AI voices (default) | Kokoro Heart / Bella for English, optional female and male Bulgarian voices | On this computer |
 | Cloud | Configured API key, network, Windows audio | OpenAI speech endpoint |
 
-Heart US is the default voice. Select Bella US in **Voice settings** to switch. Run `powershell -File scripts/setup-kokoro.ps1` once for the local model and Python dependencies (`-CpuOnly` for a machine without CUDA). The API keeps the model loaded on loopback port 17835; text stays on this computer. Old Edge settings now select Kokoro.
+Heart US is the default English voice. Run `powershell -File scripts/setup-kokoro.ps1` once for the English model (`-CpuOnly` on a machine without CUDA). For Bulgarian, follow the [one-time setup](docs/local-run.md#optional-offline-bulgarian-voices). **Automatic** picks the Bulgarian voice for mostly Bulgarian Cyrillic text. Use **More voice settings** to select a language or voice. Local speech uses downloaded models without an API key or usage charges.
 
 ## Repository layout
 

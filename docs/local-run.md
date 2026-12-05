@@ -10,7 +10,7 @@ For daily operation after startup, see the [User guide](user-guide.md). For sett
 | --- | --- | --- |
 | Angular frontend | http://localhost:4200/ | Settings, history, and speech controls |
 | .NET API | http://127.0.0.1:17832 | Local database and speech service |
-| Health check | http://127.0.0.1:17832/api/health | Returns `{"status":"ok"}` |
+| Health check | http://127.0.0.1:17832/api/health | Reports API health and Bulgarian voice readiness |
 
 The one-command launcher runs both services in the background and reuses existing healthy instances. Manual startup in two terminals is also available below.
 
@@ -19,6 +19,18 @@ The one-command launcher runs both services in the background and reuses existin
 - Windows, PowerShell, Node.js/npm, and a .NET SDK capable of building `net8.0`, plus the .NET 8 ASP.NET Core runtime.
 - The frontend was successfully started with Node.js `v22.14.0`.
 - Kokoro is the default engine, with Heart US and Bella US. Install Python 3.10 and run `powershell -File scripts/setup-kokoro.ps1` from the repository root once. It creates an isolated environment and downloads the model (several GB including GPU dependencies). Use `-CpuOnly` for CPU-only PyTorch. After setup, synthesis runs offline. The API starts and warms the Python worker automatically; the first load can take around 15 seconds on the tested machine, while subsequent requests reuse it.
+
+## Optional offline Bulgarian voices
+
+From the repository root, run:
+
+```powershell
+.\scripts\setup-bulgarian.ps1
+```
+
+Setup creates an isolated Python environment under `artifacts/bulgarian-venv`. It reuses the Kokoro environment's Python installation if available, or uses Python 3.10 through the Windows Python launcher. It verifies the pinned `bgmtts` package and model downloads, then checks that both voices generate audio. The Bulgarian model files total about 30 MB. Python packages are downloaded separately. Internet access is needed for the initial download or to repair missing files. Synthesis runs on the CPU without an account or API key. [Model and license](https://brainplusplus.bg/glas-bg/developers/)
+
+After setup, [restart the running API](#stop-and-restart). Once the health endpoint reports `bulgarianStatus: ready`, choose **Local AI voices** in the dashboard and try Bulgarian in **Paste text**. See [Choose a speech engine](user-guide.md#choose-a-speech-engine) for language and voice controls.
 
 ## One-command startup
 
@@ -32,7 +44,7 @@ From the repository root:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\Work\Codex\Text to speach\scripts\start-app.ps1'
 ```
 
-You can also double-click `start.cmd` in File Explorer. The launcher creates local configuration with a private capture token if missing, builds missing or changed API output, installs missing/updated frontend dependencies, and waits for both services before opening the dashboard. Existing configuration and history are preserved. The Kokoro setup above is a separate one-time prerequisite; the launcher does not download voice models.
+You can also double-click `start.cmd` in File Explorer. The launcher creates local configuration with a private capture token if missing, builds missing or changed API output, installs missing or outdated frontend dependencies, and waits for both services before opening the dashboard. Existing configuration and history are preserved. Voice model setup runs separately.
 
 Services run in hidden background processes and keep running after the launcher closes. Startup logs are under `artifacts/launcher/`. If a port is occupied by an unresponsive service, the launcher reports the conflict instead of starting a duplicate. Running it again reuses healthy services; restart a running API manually after backend changes. Closing the browser does not stop audio services. Use the verified-PID instructions under Stop and restart to stop background services.
 
@@ -115,6 +127,8 @@ Expected: health status `ok` and frontend HTTP status `200`. The API prints requ
 
 Press `Ctrl+C` in each service terminal. Restart using the normal startup commands. Frontend edits reload automatically; backend edits require stopping, rebuilding, and restarting the API. Avoid rebuilding the frontend for ordinary development.
 
+If you started the API with `start.cmd`, wait for playback to finish. In Windows Task Manager under **Details**, find `ChatGPTVoiceCompanion.Api.exe` and use **Open file location** to verify it is under this repository's `artifacts/launcher/api` folder. Choose **End process tree** to stop the API and its voice workers, then run `.\start.cmd` again. The launcher can reuse the dashboard.
+
 For an agent running services in tool sessions, retain the session IDs and stop only the processes it started. If a process must be stopped by PID, verify its identity and command line first; do not terminate every Node or .NET process on the machine.
 
 ## Troubleshooting
@@ -125,6 +139,7 @@ For an agent running services in tool sessions, retain the session IDs and stop 
 - **Build reports a locked executable:** stop the running API, build, and restart.
 - **Missing executable/assets:** perform first setup/build above, or use the bootstrap script.
 - **Kokoro unavailable:** run the setup script, check that `artifacts/coqui-venv/Scripts/python.exe` and the model files under `artifacts/kokoro-model-files` exist, and restart the API. Keep loopback port 17835 available. Paths and port can be overridden with `Speech:KokoroPythonPath`, `Speech:KokoroWorkerPath`, and `Speech:KokoroPort`.
+- **Bulgarian voices unavailable.** Check `bulgarianStatus` in the health response. For `not-installed`, run setup. For `loading`, wait for the worker. For `failed`, check the API startup log, make sure loopback port 17836 is available, and rerun setup to verify the local model files. Restart the API after setup.
 
 ## Browser capture (optional)
 

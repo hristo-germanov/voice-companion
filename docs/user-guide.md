@@ -10,7 +10,7 @@ The active history row has **Pause** or **Resume**, along with **Stop**. Selecti
 
 ## Listen to pasted text
 
-Select **New text** above the reading space to open and focus the editor. While a recording plays, **Add to queue** saves the next text without interrupting playback. History rows also have **Queue**. The queue shows waiting recordings and their audio-buffer status, with controls to remove an entry or clear the waiting list. Kokoro buffers the next recording while the current one plays and starts it automatically afterward. **Stop** ends playback and clears the waiting list. **Next recording** skips the current one.
+Select **New text** above the reading space to open and focus the editor. While a recording plays, **Add to queue** saves the next text without interrupting playback. History rows also have **Queue**. The queue shows waiting recordings and their audio-buffer status, with controls to remove an entry or clear the waiting list. In **Local AI voices**, the app buffers the next recording while the current one plays and starts it automatically afterward. **Stop** ends playback and clears the waiting list. **Next recording** skips the current one.
 
 The current text highlights words using Kokoro timing metadata, with optional automatic scrolling. The small player uses only elapsed/total time and one audio slider; percentages remain beside the text on the left. During generation, it shows the amount of audio ready in minutes/seconds and an unknown total (`--:--`). The slider and **−15 / +15 seconds** activate once the entire recording is buffered, keeping a fixed full-recording scale instead of resizing as parts arrive. Playback may begin before the full timeline is ready.
 
@@ -33,26 +33,28 @@ The extension also scans messages already visible on the page when it attaches. 
 
 ## Choose a speech engine
 
-Kokoro with Heart US is the default. Open **Voice settings** and choose **Bella US** to change the voice. Your selection is saved and used for the next reading; switching voices does not reload the model.
+Kokoro with Heart US is the English default. Open **More voice settings** to choose Bella, select a reading language, or change the Bulgarian voice. Your selection takes effect on the next reading.
 
 | Mode | Setup | Tracker speed control |
 | --- | --- | --- |
 | Local (Windows voices) | Select an installed voice or **System default** | Rate from -10 to 10 |
-| Kokoro (local) | Run `scripts/setup-kokoro.ps1` once; select Heart US or Bella US | Speed from 0.5× to 2× |
+| Local AI voices | Run `scripts/setup-kokoro.ps1` for English and `scripts/setup-bulgarian.ps1` for Bulgarian | Speed from 0.5× to 2× |
 | Cloud (OpenAI TTS) | Enter the API key, model, and voice | Speed from 0.25 to 4 |
 
-Kokoro generates speech on your computer with no online synthesis request. Its model loads once at API startup. Cloud mode still sends text to OpenAI; Windows Local uses installed system voices.
+Follow the [one-time Bulgarian setup](local-run.md#optional-offline-bulgarian-voices), then open **Voice & language** and select **Local AI voices**. Leave **Reading language** on **Automatic** to use Kokoro for English and the selected Bulgarian voice when Bulgarian Cyrillic letters outnumber other letters. The app chooses one engine for the entire reading. For mixed-language text or text Automatic misclassifies, choose **English (US)** or **Bulgarian** explicitly.
+
+In the **Bulgarian voice** list, choose **Female** or **Male**. To hear the selected voice, enter `Здравейте! Днес ще прочетем кратък текст на български.` in **Paste text** and select **Play now**. Both voices synthesize locally without an API key or usage charges.
 
 Settings save as controls change; there is no separate dashboard Save button. Check the status message for success. Speech settings are read when each queued message starts, so rate/voice changes generally apply to subsequent playback rather than the current message.
 
-Kokoro generates shorter messages as one audio file. For longer passages, including a roughly 650-word article, it generates a small first part so reading can start while the remaining parts are still being prepared. The player shows preparation status and part number. Formatting-only chunks are skipped. Stop cancels playback and pending API requests while keeping the local Kokoro model loaded.
+For longer messages, the local AI voices generate a small first part so reading can start while the remaining parts are being prepared. The player shows preparation status and part number. Formatting-only chunks are skipped. Stop cancels playback and pending API requests while keeping the models loaded.
 
 ## Playback controls
 
 | Control | Behavior |
 | --- | --- |
 | History **Play now** | Replaces active playback with that specific message |
-| **Pause** / **Resume** | Pauses or resumes Kokoro or Windows playback. Cloud pauses at segment boundaries. |
+| **Pause** / **Resume** | Pauses or resumes local AI or Windows playback. Cloud pauses at segment boundaries. |
 | **Stop** | Stops current playback, cancels pending generation requests, and clears the speech queue |
 | **Next recording** | Skips the current item and advances to the next item. Cloud may finish the active segment first. |
 | **Replay** | Starts a finished recording from the beginning |
@@ -60,7 +62,7 @@ Kokoro generates shorter messages as one audio file. For longer passages, includ
 
 Stop does not disable incoming capture or clear the stability buffer. New captures, or an already buffered update, can enqueue speech afterward. Disable extension capture when you need forwarding to stop.
 
-The reading space shows active text, position, and buffering status. Kokoro tracks playback time from the audio device and uses its word timings for the reading highlight. Cloud position advances between segments.
+The reading space shows active text, position, and buffering status. Both local AI engines track playback time from the audio device and support seeking. Word highlighting is available with Kokoro. Cloud position advances between segments.
 
 ## Capture and history
 
@@ -79,6 +81,7 @@ The reading space shows active text, position, and buffering status. Kokoro trac
 | Capture returns 401 | Match the extension API key to `Api:ApiKey` and save. |
 | Captured replies are silent | Confirm assistant reading is enabled, explicitly persist the desired mode, check output volume/device, and inspect Speech Diagnostics. |
 | Kokoro playback fails | Check that the model and Python dependencies are installed and review the playback error in the reading space. |
+| Bulgarian playback fails | Check **More voice settings** for the model status and the dashboard for the playback error. Follow [Bulgarian setup and troubleshooting](local-run.md#optional-offline-bulgarian-voices). |
 | Cloud playback fails | Check the saved key/model/voice and diagnostics; the service records provider errors. |
 | UI does not recover after API restart | Click Refresh or reload the dashboard. Background polling does not re-establish a failed initial connection. |
 | History or playback seems to mix tabs | The current API reuses the latest database session and does not provide isolated queues per conversation. |

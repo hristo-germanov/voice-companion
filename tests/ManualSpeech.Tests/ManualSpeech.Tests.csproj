@@ -20,6 +20,7 @@
     <Compile Include="../../apps/api/Services/EdgeSpeechText.cs" Link="EdgeSpeechText.cs" />
     <Compile Include="../../apps/api/Options/SpeechOptions.cs" Link="SpeechOptions.cs" />
     <Compile Include="../../apps/api/Services/BufferedSpeech.cs" Link="BufferedSpeech.cs" />
+    <Compile Include="../../apps/api/Services/LocalSpeechLanguage.cs" Link="LocalSpeechLanguage.cs" />
     <Compile Include="../../apps/api/Services/SpeechWorkQueue.cs" Link="SpeechWorkQueue.cs" />
     <Compile Include="../../apps/api/Services/IMessageDeduper.cs" Link="IMessageDeduper.cs" />
     <Compile Include="../../apps/api/Services/IStabilityBuffer.cs" Link="IStabilityBuffer.cs" />

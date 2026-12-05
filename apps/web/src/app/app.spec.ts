@@ -146,9 +146,9 @@ describe('Manual text playback', () => {
     expect(fixture.nativeElement.querySelector('.voice-bubble').getAttribute('popovertarget')).toBe('quick-voice');
     const panel = fixture.nativeElement.querySelector('#quick-voice');
     expect(panel.getAttribute('popover')).toBe('auto');
-    const selects = panel.querySelectorAll('select');
-    selects[1].value = 'af_bella';
-    selects[1].dispatchEvent(new Event('change'));
+    const englishVoice = panel.querySelector('select[name="english-voice"]');
+    englishVoice.value = 'af_bella';
+    englishVoice.dispatchEvent(new Event('change'));
     const http = TestBed.inject(HttpTestingController);
     const save = http.expectOne('http://127.0.0.1:17832/api/settings');
     expect(save.request.body).toEqual({ key: 'speech.kokoro.voice', value: 'af_bella' });
@@ -200,13 +200,108 @@ describe('Manual text playback', () => {
     const fixture = setup('');
     expect(fixture.componentInstance['speechMode']()).toBe('kokoro');
     expect(fixture.componentInstance['kokoroVoice']()).toBe('af_heart');
+    expect(fixture.componentInstance['readingLanguage']()).toBe('auto');
+    expect(fixture.componentInstance['bulgarianVoice']()).toBe('woman');
     const html = fixture.nativeElement as HTMLElement;
     const options = Array.from(html.querySelectorAll('option')).map(option => option.textContent);
     expect(options).toContain('Heart US (default)');
     expect(options).toContain('Bella US');
+    expect(options).toContain('Bulgarian');
     expect(options.some(option => option?.includes('Edge'))).toBe(false);
     expect(fixture.componentInstance['parseSpeechMode']('edge')).toBe('kokoro');
     expect(fixture.componentInstance['parseSpeechMode']('local')).toBe('local');
+  });
+
+  it('describes automatic language selection in both settings surfaces', () => {
+    const fixture = setup('');
+    const page = fixture.nativeElement as HTMLElement;
+    const selectors = page.querySelectorAll<HTMLSelectElement>('select[name="reading-language"]');
+    const descriptionIds = Array.from(selectors, select => select.getAttribute('aria-describedby'));
+    expect(new Set(descriptionIds).size).toBe(2);
+    for (const id of descriptionIds) {
+      expect(page.querySelector(`#${id}`)?.textContent).toContain('Bulgarian voice for mostly Bulgarian Cyrillic text');
+    }
+
+    fixture.componentInstance['readingLanguage'].set('en');
+    fixture.detectChanges();
+    expect(page.querySelector('select[name="bulgarian-voice"]')).toBeNull();
+    for (const select of selectors) expect(select.hasAttribute('aria-describedby')).toBe(false);
+  });
+
+  it('reports Bulgarian startup status and stops requesting health when the voices are ready', async () => {
+    const fixture = setup('');
+    const app = fixture.componentInstance;
+    const page = fixture.nativeElement as HTMLElement;
+    const dialog = page.querySelector('.settings-dialog')!;
+    const http = TestBed.inject(HttpTestingController);
+    const api = 'http://127.0.0.1:17832/api';
+    const reportHealth = async (status?: string) => {
+      const request = app['checkHealth']();
+      http.expectOne(`${api}/health`).flush({ status: 'ok', bulgarianStatus: status });
+      await request;
+      fixture.detectChanges();
+    };
+
+    await reportHealth();
+    expect(dialog.textContent).toContain('Bulgarian voices need a one-time setup');
+    await reportHealth('not-installed');
+    expect(dialog.textContent).toContain('Bulgarian voices are not installed');
+    expect(dialog.querySelector('code')?.textContent).toBe('.\\scripts\\setup-bulgarian.ps1');
+    await reportHealth('failed');
+    expect(dialog.textContent).toContain('Bulgarian voices could not load');
+    await reportHealth('loading');
+    expect(dialog.textContent).toContain('Bulgarian voices are loading');
+
+    const refresh = app['refreshLiveData']();
+    http.expectOne(`${api}/speech/diagnostics`).flush({ latestEvent: null });
+    http.expectOne(`${api}/speech/queue`).flush([]);
+    http.expectOne(`${api}/health`).flush({ status: 'ok', bulgarianStatus: 'ready' });
+    await refresh;
+    fixture.detectChanges();
+    expect(dialog.querySelector('[role="status"]')).toBeNull();
+    expect(dialog.querySelector('select[name="bulgarian-voice"]')).toBeTruthy();
+
+    const refreshReady = app['refreshLiveData']();
+    http.expectOne(`${api}/speech/diagnostics`).flush({ latestEvent: null });
+    http.expectOne(`${api}/speech/queue`).flush([]);
+    http.expectNone(`${api}/health`);
+    await refreshReady;
+    http.verify();
+  });
+
+  it('saves Bulgarian settings from the voice dialog and restores them on reload', async () => {
+    const fixture = setup('');
+    const page = fixture.nativeElement as HTMLElement;
+    const dialog = page.querySelector('.settings-dialog')!;
+    const http = TestBed.inject(HttpTestingController);
+    const settingsUrl = 'http://127.0.0.1:17832/api/settings';
+    const readingLanguage = dialog.querySelector<HTMLSelectElement>('select[name="reading-language"]')!;
+    readingLanguage.value = 'bg';
+    readingLanguage.dispatchEvent(new Event('change'));
+    const languageSave = http.expectOne(settingsUrl);
+    expect(languageSave.request.body).toEqual({ key: 'speech.kokoro.language', value: 'bg' });
+    languageSave.flush({});
+    await fixture.whenStable();
+    expect(dialog.querySelector('select[name="english-voice"]')).toBeNull();
+
+    const bulgarianVoice = dialog.querySelector<HTMLSelectElement>('select[name="bulgarian-voice"]')!;
+    bulgarianVoice.value = 'man';
+    bulgarianVoice.dispatchEvent(new Event('change'));
+    const voiceSave = http.expectOne(settingsUrl);
+    expect(voiceSave.request.body).toEqual({ key: 'speech.bulgarian.voice', value: 'man' });
+    voiceSave.flush({});
+
+    const load = fixture.componentInstance['loadSettings']();
+    http.expectOne(settingsUrl).flush([
+      { key: 'speech.kokoro.language', value: ' BG ' },
+      { key: 'speech.bulgarian.voice', value: 'man' },
+    ]);
+    await load;
+    fixture.detectChanges();
+    expect(page.querySelector('.voice-bubble small')?.textContent).toBe('Male voice / Bulgarian');
+    expect(page.querySelector<HTMLSelectElement>('#quick-voice select[name="reading-language"]')?.value).toBe('bg');
+    expect(page.querySelector<HTMLSelectElement>('#quick-voice select[name="bulgarian-voice"]')?.value).toBe('man');
+    http.verify();
   });
 
   it('saves the selected Bella voice and restores it from settings', async () => {
@@ -355,6 +450,50 @@ describe('Manual text playback', () => {
     app['speechMode'].set('kokoro');
     fixture.detectChanges();
     expect(word()).toBe('word');
+  });
+
+  it('keeps the Bulgarian timeline seekable without guessing the active word', () => {
+    const fixture = setup('');
+    const app = fixture.componentInstance;
+    const text = 'Добро утро. Днес е чудесен ден.';
+    app['connected'].set(true);
+    app['speechTracker'].set({ currentMessageId: '1', currentMode: 'bulgarian', currentText: text,
+      isSpeaking: true, isFullyBuffered: true, positionSeconds: 2, bufferedSeconds: 8,
+      currentCharIndex: 0, currentWord: null } as never);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('mark')?.textContent).toBe('');
+    expect(page.querySelector('.follow-toggle')).toBeNull();
+    expect(page.querySelector<HTMLInputElement>('.audio-seek')?.disabled).toBe(false);
+    expect(app['playbackLabel']()).toBe('Reading aloud');
+    expect(app['trackerHighlight']()).toEqual({ before: text, current: '', after: '' });
+  });
+
+  it('exposes an installation failure before there is an active reading', async () => {
+    const fixture = setup('');
+    const app = fixture.componentInstance;
+    const page = fixture.nativeElement as HTMLElement;
+    const http = TestBed.inject(HttpTestingController);
+    const diagnosticsUrl = 'http://127.0.0.1:17832/api/speech/diagnostics';
+    const error = 'Bulgarian voices are not installed. Run scripts/setup-bulgarian.ps1 and restart Voice Companion.';
+    const diagnostics = app['loadDiagnostics']();
+    http.expectOne(diagnosticsUrl).flush({
+      latestEvent: { id: 1, messageId: 7, status: 'failed', error }
+    });
+    await diagnostics;
+    fixture.detectChanges();
+    expect(page.querySelector('.reader-panel')).toBeNull();
+    expect(page.querySelector('.error-note summary')?.textContent).toContain('Playback failed');
+    expect(page.querySelector('details.error-note p')?.textContent).toBe(error);
+
+    const dismiss = app['clearLatestError']();
+    http.expectOne(`${diagnosticsUrl}/clear-latest-error`).flush({});
+    await Promise.resolve();
+    http.expectOne(diagnosticsUrl).flush({ latestEvent: { id: 1, messageId: 7, status: 'failed', error: null } });
+    await dismiss;
+    fixture.detectChanges();
+    expect(page.querySelector('details.error-note')).toBeNull();
+    http.verify();
   });
 
   it('follows the rendered word and resets the reader scroll on a recording switch', () => {
