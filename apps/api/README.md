@@ -1,11 +1,11 @@
 # Local API and speech service
 
-ASP.NET Core application targeting .NET 8. It binds to `http://127.0.0.1:17832`, stores state in SQLite, and runs capture stability and speech workers. Windows is the intended playback platform.
+ASP.NET Core application targeting .NET 11. It binds to `http://127.0.0.1:17832`, stores state in SQLite, and runs capture stability and speech workers. Windows is the intended playback platform.
 
 From this directory, with existing build output:
 
 ```powershell
-& '.\bin\Debug\net8.0\ChatGPTVoiceCompanion.Api.exe'
+& '.\bin\Debug\net11.0\ChatGPTVoiceCompanion.Api.exe'
 ```
 
 Keep this working directory so configuration and `app.db` resolve correctly. Health: `GET /api/health`. Stop with `Ctrl+C`. Backend changes require rebuilding; the fast launch script skips builds.

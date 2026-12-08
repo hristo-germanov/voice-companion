@@ -43,8 +43,8 @@ Heart US is the default English voice. Run `powershell -File scripts/setup-kokor
 
 | Path | Contents |
 | --- | --- |
-| `apps/web/` | Angular 21 dashboard |
-| `apps/api/` | ASP.NET Core API targeting .NET 8; SQLite and speech workers |
+| `apps/web/` | Angular 22 dashboard |
+| `apps/api/` | ASP.NET Core API targeting .NET 11; SQLite and speech workers |
 | `apps/extension/` | Manifest V3 browser capture extension |
 | `packages/shared/`, `packages/ui/` | Shared-package areas |
 | `scripts/` | Fast API launch and bootstrap scripts |

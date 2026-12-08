@@ -200,7 +200,7 @@ public sealed class VoicesController : ControllerBase
             {
                 name = v.Name,
                 gender = v.Gender.ToString(),
-                culture = v.Culture.Name,
+                culture = v.Culture?.Name ?? string.Empty,
                 age = v.Age.ToString()
             })
             .Cast<object>()

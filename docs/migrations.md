@@ -1,6 +1,6 @@
 # Database lifecycle and migrations
 
-Reviewed on 2026-11-11. The current application uses EF Core 8.0.2 with SQLite. `Program.cs` calls `db.Database.EnsureCreated()` during API startup. There are no generated migration classes in `apps/api/Migrations`.
+The application uses EF Core 11 with SQLite. `Program.cs` calls `db.Database.EnsureCreated()` during API startup. There are no generated migration classes in `apps/api/Migrations`.
 
 ## Current behavior
 
@@ -18,7 +18,7 @@ Stop the API and back up the database. Decide whether existing data must be pres
 
 For a future migration workflow, the backend owner should:
 
-1. Configure a standard local tool manifest and a compatible `dotnet-ef` tool (the project references EF Core 8.0.2).
+1. Configure a standard local tool manifest and a `dotnet-ef` version matching the EF Core packages.
 2. Create and review an initial migration against a separate database.
 3. Plan how existing `EnsureCreated` databases will be baselined or have data copied into the migration-managed schema. Applying an initial migration directly can conflict with existing tables.
 4. Replace `EnsureCreated()` with the chosen migration/application strategy and verify both fresh setup and upgrades with backups.

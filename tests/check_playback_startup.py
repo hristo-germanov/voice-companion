@@ -15,7 +15,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_API = ROOT / 'apps/api/bin/Debug/net8.0/ChatGPTVoiceCompanion.Api.dll'
+DEFAULT_API = ROOT / 'apps/api/bin/Debug/net11.0/ChatGPTVoiceCompanion.Api.dll'
 STARTUP_BUDGET = 2.0
 BUFFERING_DEADLINE = 4.0
 PASSAGE = ('The morning train rolled into the station just as the rain began. '

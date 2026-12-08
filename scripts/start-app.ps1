@@ -5,8 +5,18 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $apiDir = Join-Path $repoRoot 'apps\api'
 $webDir = Join-Path $repoRoot 'apps\web'
 $runtimeDir = Join-Path $repoRoot 'artifacts\launcher'
+$localDotnet = Join-Path $repoRoot 'artifacts\toolchain\dotnet'
+$localNode = Join-Path $repoRoot 'artifacts\toolchain\node'
 $apiUrl = 'http://127.0.0.1:17832/api/health'
 $webUrl = 'http://localhost:4200/'
+
+if (Test-Path -LiteralPath (Join-Path $localDotnet 'dotnet.exe')) {
+    $env:DOTNET_ROOT = $localDotnet
+    $env:Path = "$localDotnet;$env:Path"
+}
+if ((Test-Path -LiteralPath (Join-Path $localNode 'node.exe')) -and (Test-Path -LiteralPath (Join-Path $localNode 'npm.cmd'))) {
+    $env:Path = "$localNode;$env:Path"
+}
 
 function Test-Ready([string]$Url) {
     try {
@@ -43,7 +53,7 @@ if (Test-Ready $apiUrl) {
     Write-Host 'Audio service is already running.'
 } else {
     Assert-FreePort 17832
-    if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { throw 'Install the .NET SDK and ASP.NET Core 8 runtime first.' }
+    if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { throw 'Install the .NET 11 SDK first.' }
     $configPath = Join-Path $apiDir 'appsettings.json'
     if (-not (Test-Path -LiteralPath $configPath)) {
         $config = Get-Content (Join-Path $apiDir 'appsettings.example.json') -Raw | ConvertFrom-Json

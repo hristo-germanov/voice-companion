@@ -33,7 +33,7 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
     private readonly LocalSpeechClient _localSpeech;
     private SpeechSynthesizer? _synthesizer;
     private SoundPlayer? _cloudPlayer;
-    private WaveOutEvent? _edgeOutput;
+    private WaveOut? _edgeOutput;
     private volatile bool _paused;
     private volatile bool _skipRequested;
     private string? _lastSpoken;
@@ -359,7 +359,10 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
             Interlocked.Exchange(ref _positionSeconds, target);
             var (index, offset) = buffer.Locate(target);
             if (buffer.ReadyChunk(index) is { } chunk) UpdateWord(chunk, buffer.Parts[index].Start, offset);
-            try { _edgeOutput?.Stop(); } catch (InvalidOperationException) { }
+            if (OperatingSystem.IsWindows())
+            {
+                try { _edgeOutput?.Stop(); } catch (InvalidOperationException) { }
+            }
         }
     }
 
@@ -440,6 +443,7 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
         void Handler(object? sender, SpeakCompletedEventArgs args) => tcs.TrySetResult(true);
         void ProgressHandler(object? sender, SpeakProgressEventArgs args)
         {
+            if (!OperatingSystem.IsWindows()) return;
             _currentCharIndex = Math.Clamp(args.CharacterPosition, 0, _currentTextLength);
             _currentSegmentIndex = 1;
             _totalSegments = 1;
@@ -576,8 +580,11 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
 
     private async Task PlayTimedAudio(BufferedAudioChunk chunk, int textStart, double timeStart, double offset, CancellationToken ct)
     {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("Audio playback requires Windows.");
+
         using var reader = new AudioFileReader(chunk.Path);
-        using var output = new WaveOutEvent { DesiredLatency = 100 };
+        using var output = new WaveOut { BufferMilliseconds = 50, NumberOfBuffers = 2 };
         var stopped = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         output.PlaybackStopped += (_, args) =>
         {
@@ -591,7 +598,11 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
         {
             output.Play();
             if (_paused) output.Pause();
-            using var registration = ct.Register(() => { try { output.Stop(); } catch (InvalidOperationException) { } });
+            using var registration = ct.Register(() =>
+            {
+                if (!OperatingSystem.IsWindows()) return;
+                try { output.Stop(); } catch (InvalidOperationException) { }
+            });
             var lastSave = DateTime.UtcNow;
             while (!stopped.Task.IsCompleted)
             {
@@ -761,8 +772,11 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
 
     private async Task PlayEdgeAudio(string path, int segmentStart, int segmentLength, CancellationToken ct)
     {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("Audio playback requires Windows.");
+
         using var reader = new AudioFileReader(path);
-        using var output = new WaveOutEvent();
+        using var output = new WaveOut { BufferMilliseconds = 150, NumberOfBuffers = 2 };
         _edgeOutput = output;
 
         var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -771,6 +785,7 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
         output.Play();
         using var reg = ct.Register(() =>
         {
+            if (!OperatingSystem.IsWindows()) return;
             try
             {
                 output.Stop();

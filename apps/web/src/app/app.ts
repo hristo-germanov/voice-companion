@@ -1,6 +1,6 @@
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, ElementRef, OnDestroy, OnInit, ViewChild, afterRenderEffect, computed, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit, ViewChild, afterRenderEffect, computed, signal, viewChild, ChangeDetectionStrategy } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 type Role = 'assistant' | 'user' | 'manual';
@@ -92,6 +92,7 @@ interface TrackerHighlight {
   selector: 'app-root',
   imports: [DatePipe, NgTemplateOutlet],
   templateUrl: './app.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./app.css', './player.css', './queue.css']
 })
 export class App implements OnInit, OnDestroy {

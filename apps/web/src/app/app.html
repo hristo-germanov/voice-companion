@@ -81,7 +81,7 @@
         <input id="audio-position" class="audio-seek" type="range" min="0" [max]="timelineDuration() || 100" step="0.1" [value]="timelineDuration() ? (seekDraft() ?? speechTracker()?.positionSeconds ?? 0) : readerProgress()" (input)="previewSeek($any($event.target).value)" (change)="commitSeek($any($event.target).value)" (pointercancel)="seekDraft.set(null)" [disabled]="!timelineDuration()" [attr.aria-valuetext]="timelineDuration() ? formatTime(seekDraft() ?? speechTracker()?.positionSeconds) + ' of ' + formatTime(timelineDuration()) : readerStatus()" />
         <div class="time-caption"><span>{{ formatTime(seekDraft() ?? speechTracker()?.positionSeconds) }}</span><span>{{ timelineDuration() ? formatTime(timelineDuration()) : speechTracker()?.currentMessageId ? '--:--' : '0:00' }}</span></div>
         @if (speechTracker()?.currentMessageId && !timelineDuration()) {
-          <p class="buffering-note" role="status">Buffering · {{ formatTime(speechTracker()?.bufferedSeconds) }} ready. Full timeline available when buffering finishes.</p>
+          <p class="buffering-note" role="status">Buffering · {{ formatTime($safeNavigationMigration(speechTracker()?.bufferedSeconds)) }} ready. Full timeline available when buffering finishes.</p>
         }
 
 
@@ -114,7 +114,7 @@
                   <div class="record-heading"><span class="source-label" [class.finished]="item.playbackCompleted && !isCurrentMessage(item)">{{ recordStatus(item) }}</span><time>{{ item.updatedAt | date: 'MMM d, HH:mm' }}</time></div>
                   <p class="message-preview">{{ item.text }}</p>
                   <details class="full-text"><summary>View full text</summary><p>{{ item.text }}</p></details>
-                  <div class="record-footer"><span class="record-state">{{ formatTime(isCurrentMessage(item) ? speechTracker()?.positionSeconds : item.playbackPositionSeconds) }} @if (item.playbackDurationSeconds) { / {{ formatTime(item.playbackDurationSeconds) }} }</span><div class="row-actions">
+                  <div class="record-footer"><span class="record-state">{{ formatTime(isCurrentMessage(item) ? $safeNavigationMigration(speechTracker()?.positionSeconds) : item.playbackPositionSeconds) }} @if (item.playbackDurationSeconds) { / {{ formatTime(item.playbackDurationSeconds) }} }</span><div class="row-actions">
                     @if (isCurrentMessage(item)) {
                       @if (speechTracker()?.isPaused) { <button type="button" class="row-play" (click)="resume()" [attr.aria-label]="'Resume message ' + item.id"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg> Resume</button> }
                       @else { <button type="button" class="row-play" (click)="pause()" [attr.aria-label]="'Pause message ' + item.id"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg> Pause</button> }

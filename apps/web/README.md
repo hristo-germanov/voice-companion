@@ -1,6 +1,6 @@
 # Web dashboard
 
-Angular 21 control panel for ChatGPT Voice Companion. Source lives in `src/app/app.ts`, `app.html`, and `app.css`. The HTTP API base is currently `http://127.0.0.1:17832` in `app.ts`.
+Angular 22 control panel for ChatGPT Voice Companion. Source lives in `src/app/app.ts`, `app.html`, and `app.css`. The HTTP API base is currently `http://127.0.0.1:17832` in `app.ts`.
 
 ## Develop
 

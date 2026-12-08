@@ -16,9 +16,11 @@ The one-command launcher runs both services in the background and reuses existin
 
 ## Prerequisites
 
-- Windows, PowerShell, Node.js/npm, and a .NET SDK capable of building `net8.0`, plus the .NET 8 ASP.NET Core runtime.
-- The frontend was successfully started with Node.js `v22.14.0`.
+- Windows, PowerShell, and the .NET 11 SDK, which includes the ASP.NET Core 11 runtime.
+- Node.js 24 LTS (24.15.0 or later in the 24.x line) and npm. See [Angular version compatibility](https://angular.dev/reference/versions) for other supported Node.js versions.
 - Kokoro is the default engine, with Heart US and Bella US. Install Python 3.10 and run `powershell -File scripts/setup-kokoro.ps1` from the repository root once. It creates an isolated environment and downloads the model (several GB including GPU dependencies). Use `-CpuOnly` for CPU-only PyTorch. After setup, synthesis runs offline. The API starts and warms the Python worker automatically; the first load can take around 15 seconds on the tested machine, while subsequent requests reuse it.
+
+For a portable setup, place the extracted .NET SDK in `artifacts/toolchain/dotnet` and Node.js in `artifacts/toolchain/node`. The Windows launcher checks these directories before looking on `PATH`.
 
 ## Optional offline Bulgarian voices
 
@@ -54,7 +56,7 @@ Terminal 1: run the existing API build directly. This avoids SDK startup overhea
 
 ```powershell
 Set-Location 'C:\Work\Codex\Text to speach\apps\api'
-& '.\bin\Debug\net8.0\ChatGPTVoiceCompanion.Api.exe'
+& '.\bin\Debug\net11.0\ChatGPTVoiceCompanion.Api.exe'
 ```
 
 Wait for `Now listening on: http://127.0.0.1:17832`. Run from `apps\api` so the API loads the correct configuration and SQLite database (`apps\api\app.db`). If the executable is missing or backend code has changed, build it using the instructions below first.
