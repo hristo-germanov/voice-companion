@@ -1,18 +1,27 @@
 (() => {
   const selectors = [
     {
+      messageContainer: "main :is([data-user-message-bubble], [data-chatgpt-assistant-response] [data-response-body]):not([hidden], [hidden] *)",
+      getRole: (node) => (node.hasAttribute("data-user-message-bubble") ? "user" : "assistant")
+    },
+    {
       messageContainer: "main [data-message-author-role]",
-      roleAttribute: "data-message-author-role"
+      getRole: getLegacyRole
     },
     {
       messageContainer: "main article[data-testid*='conversation-turn']",
-      roleAttribute: "data-message-author-role"
+      getRole: getLegacyRole
     },
     {
       messageContainer: "main [data-testid*='conversation-turn']",
-      roleAttribute: "data-message-author-role"
+      getRole: getLegacyRole
     }
   ];
+
+  function getLegacyRole(node) {
+    return node.closest("[data-message-author-role]")?.getAttribute("data-message-author-role") ||
+      (node.innerText.includes("You") ? "user" : "assistant");
+  }
 
   function extractText(messageEl) {
     const parts = [];

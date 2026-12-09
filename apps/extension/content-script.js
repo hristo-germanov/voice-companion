@@ -62,8 +62,11 @@
   }
 
   function resolveSourceId(node, index, role) {
+    const searchMessageId = node.closest("[data-chatgpt-search-message-ids]")
+      ?.getAttribute("data-chatgpt-search-message-ids").trim().split(/\s+/, 1)[0];
     const directId =
       node.getAttribute("data-message-id") ||
+      searchMessageId ||
       node.getAttribute("data-testid");
     if (directId) {
       return directId;
@@ -77,6 +80,11 @@
       return turnId;
     }
 
+    const turnKey = node.closest("[data-turn-key]")?.getAttribute("data-turn-key");
+    if (turnKey) {
+      return `${role}-${turnKey}`;
+    }
+
     const identityTarget = turn || node;
     return `${role}-fallback-${index}-${getOrCreateElementId(identityTarget)}`;
   }
@@ -88,11 +96,7 @@
         return;
       }
 
-      const role =
-        node.getAttribute(set.roleAttribute) ||
-        node.closest("[data-message-author-role]")?.getAttribute("data-message-author-role") ||
-        (node.innerText.includes("You") ? "user" : "assistant");
-
+      const role = set.getRole(node);
       const text = window.ChatGptDomAdapter.extractText(node);
       if (!text) {
         return;

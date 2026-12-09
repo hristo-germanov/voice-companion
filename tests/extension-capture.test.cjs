@@ -76,6 +76,50 @@ test('captures prompts and streaming replies once per changed text, with a stabl
   assert.match(sent[2].payload.text, /^The final reply\./);
 });
 
+test('captures visible message bodies in virtualized turns with distinct stable IDs', async t => {
+  const window = extensionWindow(t, `
+    <main>
+      <div data-virtualized-turn data-turn-key="turn-1">
+        <div>
+          <h4 data-conversation-role="user">You said:</h4>
+          <div data-chatgpt-search-message-ids="prompt-1 prompt-1">
+            <div data-user-message-bubble="true">test</div>
+          </div>
+        </div>
+        <div hidden>
+          <div data-chatgpt-assistant-response data-chatgpt-search-message-ids="mirror-1">
+            <div data-response-body><p>Hidden copy.</p></div>
+          </div>
+        </div>
+        <div data-chatgpt-assistant-response data-chatgpt-search-message-ids="reply-1 reply-1">
+          <h4 data-conversation-role="assistant">ChatGPT said:</h4>
+          <div data-response-body><p id="stream">The initial reply.</p></div>
+        </div>
+      </div>
+    </main>
+  `);
+  const sent = [];
+  window.chrome = { runtime: {
+    sendMessage(event, done) {
+      sent.push(event.payload);
+      done({ ok: true });
+    }
+  } };
+  load(window, 'dom-adapter.js');
+  load(window, 'content-script.js');
+
+  assert.deepEqual(sent.map(({ role, text, sourceMessageId }) => [role, text, sourceMessageId]), [
+    ['user', 'test', 'prompt-1'],
+    ['assistant', 'The initial reply.', 'reply-1']
+  ]);
+
+  window.document.querySelector('#stream').textContent = 'The final reply.';
+  await setImmediate();
+  assert.equal(sent.length, 3);
+  assert.equal(sent[2].text, 'The final reply.');
+  assert.equal(sent[2].sourceMessageId, 'reply-1');
+});
+
 test('uses conversation-turn markup when message-role elements are unavailable', t => {
   const window = extensionWindow(t, '<main><article data-testid="conversation-turn-4"><p>A fallback reply.</p></article></main>');
   load(window, 'dom-adapter.js');
