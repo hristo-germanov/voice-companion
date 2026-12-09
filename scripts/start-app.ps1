@@ -91,8 +91,25 @@ if (Test-Ready $webUrl) {
     Write-Host 'Dashboard is already running.'
 } else {
     Assert-FreePort 4200
-    $node = Get-Command node.exe -ErrorAction SilentlyContinue
-    if (-not $node) { throw 'Install Node.js and npm first.' }
+    $dashboardNode = $null
+    foreach ($candidate in (Get-Command node.exe -All -ErrorAction SilentlyContinue)) {
+        $nodeDir = Split-Path -Parent $candidate.Source
+        if (-not (Test-Path -LiteralPath (Join-Path $nodeDir 'npm.cmd') -PathType Leaf)) { continue }
+        $versionOutput = & $candidate.Source --version
+        if ($LASTEXITCODE -ne 0 -or $versionOutput -notmatch '^v(\d+\.\d+\.\d+)$') { continue }
+        $nodeVersion = [version]$Matches[1]
+        # Match the supported releases in apps/web/package.json.
+        if (($nodeVersion.Major -eq 22 -and $nodeVersion -ge [version]'22.22.3') -or
+            ($nodeVersion.Major -eq 24 -and $nodeVersion -ge [version]'24.15.0') -or
+            $nodeVersion.Major -ge 26) {
+            $dashboardNode = $candidate.Source
+            $env:Path = "$nodeDir;$env:Path"
+            break
+        }
+    }
+    if (-not $dashboardNode) {
+        throw 'Install a supported Node.js release with npm. Use Node.js 22.22.3 or later in the 22.x line, 24.15.0 or later in the 24.x line, or 26.0.0 or later.'
+    }
     $installedLock = Join-Path $webDir 'node_modules\.package-lock.json'
     $lockFile = Join-Path $webDir 'package-lock.json'
     if (-not (Test-Path -LiteralPath $installedLock) -or (Get-Item -LiteralPath $lockFile).LastWriteTimeUtc -gt (Get-Item -LiteralPath $installedLock).LastWriteTimeUtc) {
@@ -105,7 +122,7 @@ if (Test-Ready $webUrl) {
     }
     $ng = Join-Path $webDir 'node_modules\@angular\cli\bin\ng.js'
     $webLog = Join-Path $runtimeDir "web-$logStamp"
-    $webProcess = Start-Process -FilePath $node.Source -ArgumentList @(('"' + $ng + '"'), 'serve', '--host', 'localhost', '--port', '4200') -WorkingDirectory $webDir -WindowStyle Hidden -PassThru -RedirectStandardOutput "$webLog.out.log" -RedirectStandardError "$webLog.err.log"
+    $webProcess = Start-Process -FilePath $dashboardNode -ArgumentList @(('"' + $ng + '"'), 'serve', '--host', 'localhost', '--port', '4200') -WorkingDirectory $webDir -WindowStyle Hidden -PassThru -RedirectStandardOutput "$webLog.out.log" -RedirectStandardError "$webLog.err.log"
     Wait-Ready $webUrl $webProcess $webLog
     Write-Host 'Dashboard started.'
 }
