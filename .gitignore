@@ -52,7 +52,12 @@ __screenshots__/
 .vscode/
 .idea/
 .codex/
-.agents/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/video-narration/
+/.agents/skills/video-narration/*
+!/.agents/skills/video-narration/SKILL.md
 .history/
 
 # Temporary files and OS metadata

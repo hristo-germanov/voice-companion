@@ -51,7 +51,11 @@ The script uses Heart US (`af_heart`) by default. Append `--voice af_bella` for 
 
 On success, the script prints the absolute path to the mono, 24 kHz, 16-bit PCM WAV. It creates missing output directories and replaces an existing WAV at the destination after successful synthesis.
 
-To automate video narration, give your video agent access to the repository and the installed Kokoro environment. Tell it to write each English script to a UTF-8 text file, run the command above with the chosen voice, and import the resulting WAV as the narration track. Use the same `--voice` value for consistent narration across videos.
+For inline narration, use `-` in place of `narration.txt` and send UTF-8 text through standard input. The video agent can then import the resulting WAV directly. Use the same `--voice` value for consistent narration across videos.
+
+Use punctuation to guide intonation and `--speed 0.9` for a slower reading. Add `[pause:700ms]` to insert 700 ms of silence between spoken segments, in addition to the voice's natural timing. Pause markers accept 1 to 30,000 milliseconds. For a particular word or phrase, Kokoro accepts phoneme overrides such as `[Kokoro](/kˈOkəɹO/)`. See [Kokoro's pronunciation examples](https://huggingface.co/spaces/hexgrad/Kokoro-TTS/blob/main/app.py).
+
+In Codex, use [`$video-narration`](.agents/skills/video-narration/SKILL.md) with the narration text or its file path and, if applicable, the video project's path. The skill locates the script, runs the export, and places the WAV with the video's audio assets when that destination is available.
 
 ## Repository layout
 
