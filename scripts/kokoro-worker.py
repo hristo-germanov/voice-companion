@@ -9,6 +9,9 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from kokoro_alignment import align_words
+from kokoro_audio import speech_sample_bounds
+
+SAMPLE_RATE = 24000
 
 root = Path(__file__).resolve().parents[1]
 os.environ['HF_HOME'] = str(root / 'artifacts/coqui-hf-cache')
@@ -53,14 +56,22 @@ class Handler(BaseHTTPRequestHandler):
                 for part in pipeline(text, voice=voices[voice], speed=speed):
                     if part.audio is None:
                         continue
-                    aligned, cursor = align_words(text, part.tokens, cursor, time_offset)
+                    aligned, cursor = align_words(text, part.tokens, cursor)
+                    audio = part.audio.detach().cpu()
+                    start, end = speech_sample_bounds(audio.numpy(), SAMPLE_RATE, part.graphemes,
+                                                      aligned[0]['startSeconds'] if aligned else None,
+                                                      aligned[-1]['endSeconds'] if aligned else None)
+                    offset = time_offset - start / SAMPLE_RATE
+                    for word in aligned:
+                        word['startSeconds'] += offset
+                        word['endSeconds'] += offset
                     words.extend(aligned)
-                    chunks.append(part.audio)
-                    time_offset += part.audio.numel() / 24000
+                    chunks.append(audio[start:end])
+                    time_offset += (end - start) / SAMPLE_RATE
                 if not chunks: raise ValueError('No readable audio was generated')
-                audio = torch.cat(chunks).detach().cpu().numpy()
+                audio = torch.cat(chunks).numpy()
                 buffer = io.BytesIO()
-                sf.write(buffer, audio, 24000, format='WAV', subtype='PCM_16')
+                sf.write(buffer, audio, SAMPLE_RATE, format='WAV', subtype='PCM_16')
                 result = json.dumps({'audio': base64.b64encode(buffer.getvalue()).decode('ascii'),
                                      'durationSeconds': time_offset, 'words': words}).encode('utf-8')
             self.send_response(200)

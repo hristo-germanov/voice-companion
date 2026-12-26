@@ -1,6 +1,7 @@
 """Opt-in playback regression check for Windows with a working audio output."""
 
 import argparse
+import array
 from contextlib import contextmanager
 import json
 import os
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import wave
 from urllib.error import URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
@@ -112,6 +114,36 @@ def wait_until_idle(api):
              time.monotonic() + 5, 'The playback queue did not become idle.')
 
 
+def wav_quiet_edges(path):
+    with wave.open(str(path), 'rb') as wav:
+        frames = array.array('h', wav.readframes(wav.getnframes()))
+        frame_size = wav.getframerate() // 100
+
+    # Measure quiet leading and trailing 10 ms windows in a 16-bit mono Kokoro WAV.
+    windows = range(0, len(frames), frame_size)
+    voiced = [i for i, start in enumerate(windows)
+              if sum(sample * sample for sample in frames[start:start + frame_size]) > frame_size * 140 ** 2]
+    assert voiced, f'No speech signal in {path.name}.'
+    return voiced[0] / 100, (len(windows) - 1 - voiced[-1]) / 100
+
+
+def check_kokoro_cadence(api, directory):
+    tracker = api('speech/tracker')
+    opening_sentence = PASSAGE.split('. ', 1)[0] + '.'
+    assert tracker['currentSegmentText'].strip() == opening_sentence, 'Kokoro split the opening sentence mid-phrase.'
+    first = next(directory.glob('speech-buffer-*/0000.wav'), None)
+    assert first is not None, 'The opening English audio buffer is missing.'
+    second = first.with_name('0001.wav')
+    with wave.open(str(first), 'rb') as wav:
+        first_duration = wav.getnframes() / wav.getframerate()
+    wait_for(lambda timeout: api('speech/tracker', timeout)['bufferedSeconds'] > first_duration,
+             time.monotonic() + 10, 'The next English segment did not buffer.')
+    _, trailing = wav_quiet_edges(first)
+    leading, _ = wav_quiet_edges(second)
+    assert trailing + leading <= .5, f'Kokoro inserted {trailing + leading:.2f}s of silence between segments.'
+    print(f'Kokoro preserved the opening sentence with {trailing + leading:.2f}s of quiet audio at the next boundary.')
+
+
 def check_startup(api_dll, directory, voice):
     with isolated_api(api_dll, directory, voice=voice) as api:
         if voice:
@@ -148,6 +180,8 @@ def check_startup(api_dll, directory, voice):
         if not voice:
             (directory / 'release-later-part').touch()
         print(f'Playback started in {elapsed:.3f}s {expectation} ({len(text.split())} words).')
+        if voice == 'kokoro':
+            check_kokoro_cadence(api, directory)
 
 
 def wait_for_audio(api, message_id, mode, *, after=0.0):

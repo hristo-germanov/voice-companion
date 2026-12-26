@@ -22,10 +22,11 @@ internal sealed class BufferedSpeech : IAsyncDisposable
     public string Status => Completion.IsFaulted ? "failed" : IsComplete ? "ready" : "buffering";
 
     public BufferedSpeech(string text, string voice, double speed,
-        Func<SpeechTextPart, string, CancellationToken, Task<BufferedAudioChunk>> generate, CancellationToken ct)
+        Func<SpeechTextPart, string, CancellationToken, Task<BufferedAudioChunk>> generate, CancellationToken ct,
+        bool preserveEnglishPhrases = true)
     {
         Voice = voice; Speed = speed;
-        Parts = SpeechTextParts.Split(text);
+        Parts = SpeechTextParts.Split(text, preserveEnglishPhrases);
         _cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _chunks = Parts.Select(_ => new TaskCompletionSource<BufferedAudioChunk>(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
         System.IO.Directory.CreateDirectory(DirectoryPath);
@@ -86,19 +87,27 @@ internal sealed class BufferedSpeech : IAsyncDisposable
 
 internal static class SpeechTextParts
 {
-    private const int MaxPartLength = 200;
+    private const int BulgarianPartLimit = 200;
+    private const int EnglishStartupTarget = 80;
+    private const int EnglishStartupLimit = 160;
+    private const int EnglishPartTarget = 240;
+    private const int EnglishPartLimit = 320;
 
-    public static List<SpeechTextPart> Split(string text)
+    public static List<SpeechTextPart> Split(string text, bool preserveEnglishPhrases = true)
     {
         var parts = new List<SpeechTextPart>();
         for (var offset = 0; offset < text.Length;)
         {
-            var limit = Math.Min(MaxPartLength, 40 + parts.Count * 16);
-            var end = Math.Min(text.Length, offset + limit);
+            var first = parts.Count == 0;
+            var target = preserveEnglishPhrases ? (first ? EnglishStartupTarget : EnglishPartTarget)
+                : Math.Min(BulgarianPartLimit, 40 + parts.Count * 16);
+            var limit = preserveEnglishPhrases ? (first ? EnglishStartupLimit : EnglishPartLimit)
+                : Math.Min(BulgarianPartLimit, target + 16);
+            var end = Math.Min(text.Length, offset + target);
             if (end < text.Length)
             {
-                var minimum = offset + limit / 2;
-                var maximum = Math.Min(text.Length, offset + Math.Min(MaxPartLength, limit + 16));
+                var minimum = offset + target / 2;
+                var maximum = Math.Min(text.Length, offset + limit);
                 end = maximum == text.Length ? maximum :
                     FindPunctuationBreak(text, minimum, end, maximum) ?? FindWordBreak(text, offset, minimum, end);
                 if (char.IsHighSurrogate(text[end - 1])) end--;

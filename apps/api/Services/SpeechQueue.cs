@@ -279,7 +279,7 @@ public sealed class SpeechQueue : BackgroundService, ISpeechQueue
 
     private BufferedSpeech CreateBuffer(SpeechQueueEntry item, string voice, double speed) =>
         new(item.Text, voice, speed, (part, path, ct) => _localSpeech.GenerateAsync(part.Text, voice, speed, path, ct),
-            item.Cancellation.Token);
+            item.Cancellation.Token, preserveEnglishPhrases: !LocalSpeechClient.IsBulgarianVoice(voice));
 
     private static async Task ReleaseAsync(SpeechQueueEntry item)
     {
